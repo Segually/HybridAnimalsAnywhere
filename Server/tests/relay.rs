@@ -85,6 +85,25 @@ fn join_info(to: SocketAddr) -> Vec<u8> {
     frame
 }
 
+/// One message that fits in one frame.
+fn message(m: &[u8]) -> Vec<u8> {
+    let mut frame = ((m.len() + 9) as i16).to_le_bytes().to_vec();
+    frame.extend([1, 1, 3]);
+    frame.extend((m.len() as i32).to_le_bytes());
+    frame.extend(m);
+    frame
+}
+
+fn with_strings(command: u8, strings: &[&str]) -> Vec<u8> {
+    let mut m = vec![command];
+    for s in strings {
+        let bytes: Vec<u8> = s.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        m.extend((bytes.len() as i16).to_le_bytes());
+        m.extend(bytes);
+    }
+    message(&m)
+}
+
 /// A friend server that sends every player the same bytes and then stays connected.
 fn friend_server(listener: TcpListener, data: Vec<u8>) {
     tokio::spawn(async move {
@@ -503,4 +522,69 @@ async fn packed_items_become_files_and_come_back() {
     g.send(Message::text("get:../../etc/passwd")).await.unwrap();
     assert!(matches!(g.next().await, Some(Ok(Message::Close(_)))));
     std::fs::remove_dir_all(&directory).unwrap();
+}
+
+#[tokio::test]
+async fn activity_is_logged_without_secrets() {
+    let directory = std::env::temp_dir().join(format!("ha-relay-activity-{}", std::process::id()));
+    let (game_listener, game_address) = listen().await;
+    friend_server(game_listener, message(&[2, 0]));
+    let (friend_listener, friend_address) = listen().await;
+    tokio::spawn(async move {
+        let (mut stream, _) = friend_listener.accept().await.unwrap();
+        // Accepts the login only after it was sent.
+        stream.read_exact(&mut [0; 20]).await.unwrap();
+        stream.write_all(&message(&[11, 1])).await.unwrap();
+        stream.write_all(&join_info(game_address)).await.unwrap();
+        let _ = stream.read_to_end(&mut Vec::new()).await;
+    });
+    let relay = start(friend_address, |c| {
+        c.activity_directory = Some(directory.clone());
+    })
+    .await;
+
+    let (mut friend_ws, token) = friend(relay).await;
+    let login = with_strings(11, &["Ann \u{1f43b}", "SECRETLOGIN"]);
+    friend_ws.send(Message::binary(login)).await.unwrap();
+    let wanted = message(&[11, 1]).len() + join_info(game_address).len();
+    receive(&mut friend_ws, wanted, true).await;
+    let (mut game_ws, reply) = game(relay, "game", game_address, &token).await;
+    assert_eq!(reply["type"], "ready");
+    receive(&mut game_ws, message(&[2, 0]).len(), true).await;
+    game_ws.close(None).await.unwrap();
+    while let Some(Ok(_)) = game_ws.next().await {}
+    sleep(Duration::from_millis(300)).await;
+
+    let file = std::fs::read_dir(&directory).unwrap().next().unwrap();
+    let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
+    std::fs::remove_dir_all(&directory).unwrap();
+    assert!(!text.contains("SECRET") && !text.contains("code"));
+    let records: Vec<Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let events: Vec<_> = records
+        .iter()
+        .map(|r| r["event"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        events,
+        [
+            "browser-connected",
+            "upstream-connected",
+            "account-authenticated",
+            "browser-connected",
+            "upstream-connected",
+            "server-joined",
+            "server-left",
+            "browser-disconnected",
+        ]
+    );
+    let left = &records[6];
+    assert_eq!(left["account"], "Ann \u{1f43b}");
+    assert_eq!(left["ip"], "1.2.3.4");
+    assert_eq!(left["role"], "game");
+    assert_eq!(left["serverName"], "World");
+    assert_eq!(left["serverPort"], game_address.port());
+    assert!(left["durationMs"].is_u64());
 }

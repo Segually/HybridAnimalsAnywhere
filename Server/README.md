@@ -6,7 +6,7 @@ Browsers can't open the TCP connections Hybrid Animals uses for multiplayer. Thi
 - Private addresses, ports below 1024 and the server's own IPs are always refused.
 - Large chunks are never refused. When a browser falls behind, the relay pauses until it catches up.
 - Packed items, which carry their own icon, texture and mesh, are sent as small references. Each different part is stored once as a file that browsers download and keep.
-- Chat, logins, join codes and player addresses are never logged.
+- Chat, login codes and join codes are never logged. Player names and addresses are only logged if you turn on the [activity log](#activity-log).
 
 ## Run it locally
 
@@ -39,12 +39,19 @@ All settings are environment variables. Times are in seconds.
 | `HA_RELAY_PARTS_URL` | `/parts/` | Where browsers download them |
 | `HA_RELAY_PARTS_MAX_MB` | `2048` | When it's full, new parts are sent the original way |
 | `HA_RELAY_PARTS_DAYS` | `7` | Delete parts nobody has used for this long. At least 1 |
+| `HA_RELAY_ACTIVITY_DIR` | none | Where to keep the [activity log](#activity-log). Without it, there is none |
 | `HA_RELAY_MAX_CONNECTIONS` | `600` | A player in a world uses 2, plus a few short ones for pings |
 | `HA_RELAY_MAX_CONNECTIONS_PER_IP` | `32` | |
 | `HA_RELAY_HANDSHAKE_TIMEOUT` | `10` | |
 | `HA_RELAY_CONNECT_TIMEOUT` | `7` | |
 | `HA_RELAY_GRANT_LIFETIME` | `60` | How long an address from the friend server can be used |
 | `HA_RELAY_DEAD_AFTER` | `120` | Drop browsers that stop answering |
+
+## Activity log
+
+To see how multiplayer is used, set `HA_RELAY_ACTIVITY_DIR`, for example to `/var/lib/ha-relay/activity`. The relay then writes one file per day, with one JSON object per line, for each of these events: `browser-connected`, `upstream-connected`, `account-authenticated`, `server-joined`, `server-left` and `browser-disconnected`.
+
+They include the player's IP address and account name, the server's address and name, and how long the player stayed. This is personal data: tell your players about it in your privacy policy. Only root and the relay can read the files. They are never deleted automatically.
 
 ## Set it up on a server
 

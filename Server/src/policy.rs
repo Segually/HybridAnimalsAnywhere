@@ -16,11 +16,21 @@ const MAX_GRANTS: usize = 128;
 
 /// Addresses the friend server sent to one player, and when each stops being valid.
 #[derive(Default)]
-pub struct Grants(Mutex<Vec<(Announced, Instant)>>);
+pub struct Grants {
+    addresses: Mutex<Vec<(Announced, Instant)>>,
+    pub seen: Mutex<Seen>,
+}
+
+/// Only filled in when the activity log is on.
+#[derive(Default)]
+pub struct Seen {
+    pub account: Option<String>,
+    pub server_name: Option<String>,
+}
 
 impl Grants {
     pub fn add(&self, announced: Vec<Announced>, expires: Instant) {
-        let mut grants = self.0.lock().unwrap();
+        let mut grants = self.addresses.lock().unwrap();
         let now = Instant::now();
         grants.retain(|(old, until)| *until > now && !announced.contains(old));
         grants.extend(announced.into_iter().map(|a| (a, expires)));
@@ -30,7 +40,7 @@ impl Grants {
 
     pub fn allows(&self, kind: Kind, host: &str, port: u16) -> bool {
         let now = Instant::now();
-        self.0
+        self.addresses
             .lock()
             .unwrap()
             .iter()

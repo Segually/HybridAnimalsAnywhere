@@ -23,6 +23,8 @@ pub struct Config {
     pub parts_url: String,
     pub parts_max_bytes: u64,
     pub parts_max_age: Duration,
+    /// Where to log who plays and when. Without it, nothing is logged.
+    pub activity_directory: Option<PathBuf>,
     /// Tests only: there is deliberately no environment variable for this.
     pub allow_private_addresses: bool,
 }
@@ -44,6 +46,7 @@ impl Default for Config {
             dead_after: Duration::from_secs(120),
             window_bytes: 512 * 1024,
             parts_directory: None,
+            activity_directory: None,
             parts_url: "/parts/".into(),
             parts_max_bytes: 2048 << 20,
             parts_max_age: Duration::from_secs(7 * 24 * 60 * 60),
@@ -68,9 +71,8 @@ impl Config {
         set_seconds(&mut c.connect_timeout, "HA_RELAY_CONNECT_TIMEOUT")?;
         set_seconds(&mut c.grant_lifetime, "HA_RELAY_GRANT_LIFETIME")?;
         set_seconds(&mut c.dead_after, "HA_RELAY_DEAD_AFTER")?;
-        c.parts_directory = env::var_os("HA_RELAY_PARTS_DIR")
-            .filter(|d| !d.is_empty())
-            .map(PathBuf::from);
+        c.parts_directory = directory("HA_RELAY_PARTS_DIR");
+        c.activity_directory = directory("HA_RELAY_ACTIVITY_DIR");
         set(&mut c.parts_url, "HA_RELAY_PARTS_URL")?;
         let mut megabytes = c.parts_max_bytes >> 20;
         set(&mut megabytes, "HA_RELAY_PARTS_MAX_MB")?;
@@ -80,6 +82,12 @@ impl Config {
         c.parts_max_age = Duration::from_secs(days as u64 * 24 * 60 * 60);
         Ok(c)
     }
+}
+
+fn directory(name: &str) -> Option<PathBuf> {
+    env::var_os(name)
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
 }
 
 fn read<T: FromStr>(name: &str, text: &str) -> Result<T, String> {

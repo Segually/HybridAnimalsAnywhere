@@ -1,5 +1,6 @@
 //! Relay between browsers (WebSocket) and the game's original servers (TCP).
 
+pub mod activity;
 pub mod config;
 pub mod parts;
 pub mod policy;

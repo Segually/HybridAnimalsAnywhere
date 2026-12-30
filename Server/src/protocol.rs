@@ -121,26 +121,58 @@ fn read_piece<'a>(reader: &mut Reader<'a>) -> Option<Piece<'a>> {
     })
 }
 
+/// Puts a connection's messages back together.
 #[derive(Default)]
-pub struct FriendReader {
+pub struct Messages {
     frames: Frames,
     streams: [Stream; 4],
 }
 
-impl FriendReader {
-    pub fn read(&mut self, mut data: &[u8]) -> Vec<Announced> {
-        let mut found = Vec::new();
+impl Messages {
+    pub fn read(&mut self, mut data: &[u8], mut on_message: impl FnMut(&[u8])) {
         while let Some(frame) = self.frames.next(&mut data) {
             for piece in frame.pieces() {
-                self.streams[piece.stream as usize].read(&piece, &mut found);
+                self.streams[piece.stream as usize].read(&piece, &mut on_message);
             }
         }
+    }
+}
+
+#[derive(Default)]
+pub struct FriendReader(Messages);
+
+impl FriendReader {
+    pub fn read(&mut self, data: &[u8]) -> Vec<Announced> {
+        let mut found = Vec::new();
+        self.0
+            .read(data, |message| read_message(message, &mut found));
         found
     }
 }
 
+/// The name a player logs in to the friend server with, or joins a game server with.
+pub fn player_name(message: &[u8], friend: bool) -> Option<String> {
+    let mut reader = Reader(message);
+    match (reader.byte()?, friend) {
+        (11, true) => {}
+        (38, false) => reader.skip_string()?, // join code
+        _ => return None,
+    }
+    reader.string()
+}
+
+pub fn login_accepted(message: &[u8]) -> bool {
+    matches!(message, [11, 1 | 2, ..])
+}
+
+/// The world a player is being sent to.
+pub fn world_name(message: &[u8]) -> Option<String> {
+    let mut reader = Reader(message);
+    (reader.byte()? == 37).then(|| reader.string())?
+}
+
 impl Stream {
-    fn read(&mut self, piece: &Piece, found: &mut Vec<Announced>) {
+    fn read(&mut self, piece: &Piece, on_message: &mut impl FnMut(&[u8])) {
         if piece.starts() {
             self.message.clear();
             self.skipping = false;
@@ -155,7 +187,7 @@ impl Stream {
         if piece.ends() {
             let message = std::mem::take(&mut self.message);
             if !self.skipping {
-                read_message(&message, found);
+                on_message(&message);
             }
         }
     }
@@ -359,7 +391,7 @@ mod tests {
         assert!(reader.read(&frame(2, 1, &part)).is_empty());
         for _ in 0..100 {
             assert!(reader.read(&frame(1, 1, &part)).is_empty());
-            assert!(reader.streams[1].message.len() <= MAX_MESSAGE);
+            assert!(reader.0.streams[1].message.len() <= MAX_MESSAGE);
         }
         assert!(reader.read(&frame(0, 1, &part)).is_empty());
         assert_eq!(
@@ -394,6 +426,6 @@ mod tests {
         }
         let mut reader = FriendReader::default();
         reader.read(&[0, 0, 0]);
-        assert!(reader.frames.is_broken());
+        assert!(reader.0.frames.is_broken());
     }
 }

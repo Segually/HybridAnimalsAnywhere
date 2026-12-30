@@ -43,6 +43,7 @@ use tokio_tungstenite::{
 };
 
 use crate::{
+    activity::Activity,
     config::Config,
     parts,
     policy::{Grants, Sessions, resolve},
@@ -170,9 +171,10 @@ impl Relay {
     async fn handle(self: Arc<Self>, stream: TcpStream, peer: SocketAddr) {
         let _ = stream.set_nodelay(true);
         let limit = self.config.handshake_timeout;
-        let Ok(Some((mut ws, _ip_slot))) = timeout(limit, self.accept(stream, peer)).await else {
+        let Ok(Some((mut ws, ip_slot))) = timeout(limit, self.accept(stream, peer)).await else {
             return;
         };
+        let activity = Activity::new(self.config.activity_directory.clone(), ip_slot.ip);
         let hello = match timeout(limit, ws.next()).await {
             Ok(Some(Ok(Message::Text(text)))) => serde_json::from_str::<Hello>(&text).ok(),
             _ => None,
@@ -182,7 +184,7 @@ impl Relay {
                 .as_ref()
                 .is_some_and(|hello| hello.parts && hello.role == "game")
         });
-        let (server, session) = match self.open(hello).await {
+        let (server, session) = match self.open(hello, &activity).await {
             Ok(opened) => opened,
             Err(code) => {
                 let reply = serde_json::json!({ "type": "error", "code": code });
@@ -200,8 +202,8 @@ impl Relay {
         ) {
             return;
         }
-        self.forward(ws, server, session, store.map(|s| Parts::new(s)))
-            .await;
+        let parts = store.map(|s| Parts::new(s));
+        self.forward(ws, server, session, parts, &activity).await;
     }
 
     async fn accept(
@@ -257,6 +259,7 @@ impl Relay {
     async fn open(
         self: &Arc<Self>,
         hello: Option<Hello>,
+        activity: &Activity,
     ) -> Result<(TcpStream, Option<FriendSession>), &'static str> {
         let hello = hello.ok_or("bad_request")?;
         if hello.v != VERSION {
@@ -268,6 +271,7 @@ impl Relay {
                     .connect(TcpStream::connect(&self.config.friend_server))
                     .await?;
                 let (token, grants) = self.sessions.create().map_err(|_| "internal")?;
+                activity.connected("friend", grants.clone(), server.peer_addr().ok());
                 return Ok((
                     server,
                     Some(FriendSession {
@@ -293,6 +297,8 @@ impl Relay {
                 TcpStream::connect(address).await
             })
             .await?;
+        let role = if kind == Kind::Game { "game" } else { "ping" };
+        activity.connected(role, grants, server.peer_addr().ok());
         Ok((server, None))
     }
 
@@ -315,6 +321,7 @@ impl Relay {
         server: TcpStream,
         session: Option<FriendSession>,
         parts: Option<Parts<'_>>,
+        activity: &Activity,
     ) {
         let (mut to_browser, mut from_browser) = ws.split();
         let (from_server, to_server) = server.into_split();
@@ -330,12 +337,13 @@ impl Relay {
                 session,
                 parts,
                 requests,
+                activity,
             );
             let up = async {
                 // Separate from writing, so that progress reports still arrive while the
                 // server is slow to read. Otherwise both sides could wait forever.
                 tokio::join!(
-                    read_browser(&mut from_browser, queue, request, &flow),
+                    read_browser(&mut from_browser, queue, request, &flow, activity),
                     write_server(to_server, queued, parts)
                 );
             };
@@ -353,6 +361,7 @@ impl Relay {
         .await;
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn server_to_browser(
         &self,
         mut server: OwnedReadHalf,
@@ -361,6 +370,7 @@ impl Relay {
         session: Option<FriendSession>,
         parts: Option<&Parts<'_>>,
         mut requests: mpsc::Receiver<String>,
+        activity: &Activity,
     ) {
         let mut packer = Packer::default();
         let mut friend_reader = session.is_some().then(FriendReader::default);
@@ -390,6 +400,7 @@ impl Relay {
                         Ok(length) if length > 0 => &buffer[..length],
                         _ => return,
                     };
+                    activity.sent_by_server(data);
                     // Allow the addresses before the browser can ask for them.
                     if let (Some(reader), Some(session)) = (&mut friend_reader, &session) {
                         let found = reader.read(data);
@@ -489,11 +500,13 @@ async fn read_browser(
     queue: mpsc::Sender<Bytes>,
     requests: mpsc::Sender<String>,
     flow: &Flow,
+    activity: &Activity,
 ) {
     while let Some(Ok(message)) = browser.next().await {
         *flow.last_heard.lock().unwrap() = Instant::now();
         match message {
             Message::Binary(data) => {
+                activity.sent_by_player(&data);
                 if queue.send(data).await.is_err() {
                     return;
                 }
