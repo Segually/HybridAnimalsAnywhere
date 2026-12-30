@@ -61,6 +61,12 @@ public class Packet
 		outgoing_data.Add(bytes[3]);
 	}
 
+	// The next byte, without moving past it. 0 if there is none.
+	public byte PeekByte()
+	{
+		return (byte)(unreadable || incoming_data == null || read_iterator >= incoming_data.Length ? 0 : incoming_data[read_iterator]);
+	}
+
 	public byte GetByte()
 	{
 #if UNITY_WEBGL && !UNITY_EDITOR

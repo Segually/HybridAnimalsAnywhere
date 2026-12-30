@@ -393,6 +393,7 @@ public class WindowControl : MonoBehaviour, OrderedStart
 			QuestControl.Instance.CloseQuestScreen();
 			break;
 		case miniwindow_type_t.teleport:
+			HampServer.ClearPortals();
 			CustomTeleporterControl.Instance.save_window_open = false;
 			CustomTeleporterControl.Instance.in_search_screen = false;
 			inventory_ctr.Instance.HideCraftingTab();

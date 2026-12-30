@@ -163,7 +163,7 @@ public class LandClaimControl : MonoBehaviour, OrderedStart
 		{
 			return true;
 		}
-		if (GameServerConnector.Instance.is_host || GameServerConnector.Instance.is_moderator)
+		if (GameServerConnector.Instance.is_host || HampServer.ModeratorIgnoresClaims())
 		{
 			return true;
 		}
@@ -259,7 +259,7 @@ public class LandClaimControl : MonoBehaviour, OrderedStart
 		{
 			return true;
 		}
-		if (GameServerConnector.Instance.is_moderator)
+		if (HampServer.ModeratorIgnoresClaims())
 		{
 			return true;
 		}
@@ -327,7 +327,8 @@ public class LandClaimControl : MonoBehaviour, OrderedStart
 		}
 		else if (!GameServerConnector.Instance.is_host)
 		{
-			return curr_land_claim_player_0.ToLower() == PlayerData.Instance.GetGlobalString("username_punctuated");
+			string username = PlayerData.Instance.GetGlobalString("username_lower");
+			return HampServer.ModeratorOwnsAllClaims() || (!string.IsNullOrEmpty(username) && string.Equals(curr_land_claim_player_0, username, StringComparison.OrdinalIgnoreCase));
 		}
 		if (curr_land_claim_player_0 == "ME")
 		{

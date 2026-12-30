@@ -468,6 +468,8 @@ public class FriendServerInterface : MonoBehaviour, OrderedStart
 				break;
 		}
 		curr_screen = new_screen;
+		if (new_screen == friend_window_screen.friend_list) ModeratorMenu.Refresh();
+		else ModeratorMenu.Hide();
 	}
 
 	public void PressGifts()
@@ -604,6 +606,7 @@ public class FriendServerInterface : MonoBehaviour, OrderedStart
 
 	public void OnCloseFriendScreen()
 	{
+		ModeratorMenu.Hide();
 		if (curr_screen == friend_window_screen.register_screen || curr_screen == friend_window_screen.register_attempt) connector.Disconnect();
 		ChangeFriendScreen(friend_window_screen.none);
 	}
@@ -629,6 +632,7 @@ public class FriendServerInterface : MonoBehaviour, OrderedStart
 		}
 		WindowPrefabsControl.Instance.GetScreen("FRIENDS-friends_list").GetComponent<Scrollable>().SetScrollAreaMaxY(receiver.friends.Count < 4 ? 50f : receiver.friends.Count * 114f - 342f);
 		WindowPrefabsControl.Instance.GetObject("FRIENDS-friends_list", "gifts_button").SetActive(receiver.trophies.Count > 0);
+		HampServer.ShowFriendServerName();
 	}
 
 	private void HideHover()

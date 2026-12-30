@@ -1042,6 +1042,11 @@ public class inventory_ctr : MonoBehaviour, OrderedStart
 
 	public void crafting_inc_page(int dir)
 	{
+		if (HampServer.mod_portals_tab_open)
+		{
+			HampServer.ChangeModPortalsPage(dir);
+			return;
+		}
 		AudioControl.Instance.PlayGenericClick();
 		do_cascade_craft_buttons(dir);
 		switch (dir)

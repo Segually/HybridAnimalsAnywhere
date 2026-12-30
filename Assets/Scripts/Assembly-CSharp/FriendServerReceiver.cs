@@ -186,6 +186,7 @@ public class FriendServerReceiver : MonoBehaviour, OrderedStart
 
 	public void OnReceive(Packet incoming)
 	{
+		if (HampServer.ReceiveFromFriendServer(incoming)) return;
 		byte command = incoming.GetByte();
 		bool in_game = SceneManager.GetActiveScene().name == "Game";
 		switch ((friend_command)command)
@@ -283,6 +284,7 @@ public class FriendServerReceiver : MonoBehaviour, OrderedStart
 				if (WindowControl.Instance.curr_miniwindow == WindowControl.miniwindow_type_t.new_friends_list) interface_.ChangeFriendScreen(FriendServerInterface.friend_window_screen.friend_list);
 				sender.UpdateWorldString();
 			}
+			HampServer.OnFriendServerLogin();
 			break;
 		case friend_command.ping:
 			connector.last_server_ping = DateTime.UtcNow;

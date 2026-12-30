@@ -150,6 +150,7 @@ public class GameServerConnector : MonoBehaviour, OrderedStart
 		completely_logged_in = false;
 		server_name = "";
 		StopPinging();
+		HampServer.OnGameServerDisconnected();
 	}
 
 	public void StartPinging()

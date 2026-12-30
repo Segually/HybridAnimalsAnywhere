@@ -691,6 +691,7 @@ public class GameServerSender : MonoBehaviour, OrderedStart
 
 	public void RequestPageOfTeleportersByPageNumber(int page, bool in_search_page)
 	{
+		if (page == 0 && !in_search_page) HampServer.OnPlayerPortalsRequested();
 		Packet outgoing = new Packet();
 		outgoing.PutByte(46);
 		outgoing.PutByte(0);
@@ -701,6 +702,7 @@ public class GameServerSender : MonoBehaviour, OrderedStart
 
 	public void RequestPageOfTeleportersByTeleStr(string zone, int chunkX, int chunkZ, int innerX, int innerZ)
 	{
+		HampServer.OnPlayerPortalsRequested();
 		Packet outgoing = new Packet();
 		outgoing.PutByte(46);
 		outgoing.PutByte(1);
@@ -737,6 +739,7 @@ public class GameServerSender : MonoBehaviour, OrderedStart
 		outgoing.PutShort(innerX);
 		outgoing.PutShort(innerZ);
 		connection.Send(outgoing, Connection.priority.DEFAULT);
+		HampServer.OnTeleporterSaved(zone, chunkX, chunkZ, innerX, innerZ);
 	}
 
 	public void SendPlayerPosition()

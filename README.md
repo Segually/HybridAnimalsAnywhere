@@ -19,14 +19,19 @@ Other platforms haven't been worked on yet.
 - In-game purchases are free. No real payments are made.
 - Graphics, terrain loading and item icons are lighter on memory and performance.
 - Keyboard and gamepad input are turned on.
-- Multiplayer goes through a [relay server](Server/README.md), because browsers can't open the connections the original game uses. It uses the community friend server at `hamp.erisws.com`.
+- Multiplayer goes through a [relay server](Server/README.md), because browsers can't open the connections the original game uses.
 - Items with their own icon, texture and mesh are downloaded once and kept in the browser, instead of being sent again every time.
 
 ## How it works
 
 Every platform shares one project and one branch. A fix that only one platform needs is wrapped in an `#if` for that platform, with the original code kept in the `#else`. The fix is left out of every other platform's build, so each platform gets only the changes it needs.
 
-There is one difference on every platform: the friends list has tabs to switch to the public server list and back.
+These things are different on every platform:
+
+- The friends list has tabs to switch to the public server list and back.
+- Multiplayer uses the community friend server at `hamp.erisws.com`. A friend server you set yourself still works.
+- On HAMP servers, the community servers for this game, you get the same extras as with [HAModHelper](https://github.com/eris-webserv/HAModHelper): tabs for mod portals and player portals on the teleport screen, the real reason when you are kicked or banned, and the moderator menu.
+- You can edit your own land claims if your username has capital letters.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the rules and an example.
 
