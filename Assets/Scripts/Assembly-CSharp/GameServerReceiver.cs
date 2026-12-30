@@ -788,6 +788,9 @@ public class GameServerReceiver : MonoBehaviour, OrderedStart
 				for (int i = 0; i < length; i++) data[i] = incoming.GetByte();
 				int id = CustomTeleporterControl.Instance.GetCustomTeleId(zone, x, z, ix, iz);
 				if (id != -1) System.IO.File.WriteAllBytes(System.IO.Path.Combine(Startup.persistentDataPath + System.IO.Path.DirectorySeparatorChar + PlayerData.Instance.GetCurrentSlotFolder(), "tele_graphic_" + id), data);
+#if UNITY_WEBGL && !UNITY_EDITOR
+				if (id != -1) SlotFilesGroup.PersistInBrowser();
+#endif
 				return;
 			}
 			case (game_command)49:
