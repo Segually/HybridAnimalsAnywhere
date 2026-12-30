@@ -1,7 +1,7 @@
-//! Reads the friend server's messages to learn which addresses a player was sent.
+//! The game's network format, and which addresses the friend server sends to a player.
 //!
-//! This only looks at a copy of the data. Nothing here changes or holds back what the
-//! browser receives, so a message that can't be read is simply ignored.
+//! Reading the friend server's messages only looks at a copy of the data, so a message that
+//! can't be read is simply ignored.
 //!
 //! A frame is: i16 total length, u8 piece count, then per piece: u8 stream, u8 status
 //! (2 start, 1 middle, 0 end, 3 complete), i32 length, data. Strings are UTF-16 with an
@@ -29,76 +29,135 @@ struct Stream {
     skipping: bool,
 }
 
+/// Splits a connection's bytes into frames.
+#[derive(Default)]
+pub struct Frames {
+    buffer: Vec<u8>,
+    broken: bool,
+}
+
+pub struct Frame(Vec<u8>);
+
+pub struct Piece<'a> {
+    pub stream: u8,
+    status: u8,
+    pub data: &'a [u8],
+}
+
+impl Piece<'_> {
+    pub fn starts(&self) -> bool {
+        self.status == 2 || self.status == 3
+    }
+
+    pub fn ends(&self) -> bool {
+        self.status == 0 || self.status == 3
+    }
+}
+
+impl Frames {
+    /// Takes the next complete frame from `data`. After a damaged frame there is no way to
+    /// know where the next one starts, so nothing is returned any more.
+    pub fn next(&mut self, data: &mut &[u8]) -> Option<Frame> {
+        while !self.broken && !data.is_empty() {
+            let wanted = match self.buffer[..] {
+                [low, high, ..] => i16::from_le_bytes([low, high]) as usize,
+                _ => 2,
+            };
+            let take = (wanted - self.buffer.len()).min(data.len());
+            self.buffer.extend_from_slice(&data[..take]);
+            *data = &data[take..];
+            if self.buffer.len() < wanted {
+                return None;
+            }
+            if wanted == 2 {
+                self.broken = i16::from_le_bytes([self.buffer[0], self.buffer[1]]) < 3;
+                continue;
+            }
+            let frame = Frame(std::mem::take(&mut self.buffer));
+            if frame.is_valid() {
+                return Some(frame);
+            }
+            self.buffer = frame.0;
+            self.broken = true;
+        }
+        None
+    }
+
+    pub fn is_broken(&self) -> bool {
+        self.broken
+    }
+
+    /// After a damaged frame: the bytes that weren't returned as a frame.
+    pub fn leftover(&mut self, data: &[u8]) -> Vec<u8> {
+        if !self.broken {
+            return Vec::new();
+        }
+        let mut rest = std::mem::take(&mut self.buffer);
+        rest.extend_from_slice(data);
+        rest
+    }
+}
+
+impl Frame {
+    fn is_valid(&self) -> bool {
+        let mut reader = Reader(&self.0[3..]);
+        (0..self.0[2]).all(|_| read_piece(&mut reader).is_some())
+    }
+
+    pub fn pieces(&self) -> impl Iterator<Item = Piece<'_>> {
+        let mut reader = Reader(&self.0[3..]);
+        (0..self.0[2]).map_while(move |_| read_piece(&mut reader))
+    }
+}
+
+fn read_piece<'a>(reader: &mut Reader<'a>) -> Option<Piece<'a>> {
+    let stream = reader.byte().filter(|s| *s < 4)?;
+    let status = reader.byte()?;
+    let length = usize::try_from(reader.long()?).ok()?;
+    Some(Piece {
+        stream,
+        status,
+        data: reader.take(length)?,
+    })
+}
+
 #[derive(Default)]
 pub struct FriendReader {
-    frame: Vec<u8>,
+    frames: Frames,
     streams: [Stream; 4],
-    broken: bool,
 }
 
 impl FriendReader {
     pub fn read(&mut self, mut data: &[u8]) -> Vec<Announced> {
         let mut found = Vec::new();
-        while !self.broken && !data.is_empty() {
-            let wanted = if self.frame.len() < 2 {
-                2
-            } else {
-                let length = i16::from_le_bytes([self.frame[0], self.frame[1]]);
-                if length < 3 {
-                    self.give_up();
-                    break;
-                }
-                length as usize
-            };
-            let take = (wanted - self.frame.len()).min(data.len());
-            self.frame.extend_from_slice(&data[..take]);
-            data = &data[take..];
-            if self.frame.len() == wanted && wanted > 2 {
-                let frame = std::mem::take(&mut self.frame);
-                if self.read_frame(&frame[2..], &mut found).is_none() {
-                    self.give_up();
-                }
-                self.frame = frame;
-                self.frame.clear();
+        while let Some(frame) = self.frames.next(&mut data) {
+            for piece in frame.pieces() {
+                self.streams[piece.stream as usize].read(&piece, &mut found);
             }
         }
         found
     }
+}
 
-    /// Without knowing where the next frame starts there is nothing left to read.
-    fn give_up(&mut self) {
-        *self = Self {
-            broken: true,
-            ..Self::default()
-        };
-    }
-
-    fn read_frame(&mut self, frame: &[u8], found: &mut Vec<Announced>) -> Option<()> {
-        let mut reader = Reader(frame);
-        for _ in 0..reader.byte()? {
-            let stream = self.streams.get_mut(reader.byte()? as usize)?;
-            let status = reader.byte()?;
-            let length = usize::try_from(reader.long()?).ok()?;
-            let data = reader.take(length)?;
-            if status == 2 || status == 3 {
-                stream.message.clear();
-                stream.skipping = false;
-            }
-            if stream.message.len() + data.len() > MAX_MESSAGE {
-                stream.message = Vec::new();
-                stream.skipping = true;
-            }
-            if !stream.skipping {
-                stream.message.extend_from_slice(data);
-            }
-            if status == 0 || status == 3 {
-                let message = std::mem::take(&mut stream.message);
-                if !stream.skipping {
-                    read_message(&message, found);
-                }
+impl Stream {
+    fn read(&mut self, piece: &Piece, found: &mut Vec<Announced>) {
+        if piece.starts() {
+            self.message.clear();
+            self.skipping = false;
+        }
+        if self.message.len() + piece.data.len() > MAX_MESSAGE {
+            self.message = Vec::new();
+            self.skipping = true;
+        }
+        if !self.skipping {
+            self.message.extend_from_slice(piece.data);
+        }
+        if piece.ends() {
+            let message = std::mem::take(&mut self.message);
+            if !self.skipping {
+                read_message(&message, found);
             }
         }
-        Some(())
     }
 }
 
@@ -335,6 +394,6 @@ mod tests {
         }
         let mut reader = FriendReader::default();
         reader.read(&[0, 0, 0]);
-        assert!(reader.broken);
+        assert!(reader.frames.is_broken());
     }
 }

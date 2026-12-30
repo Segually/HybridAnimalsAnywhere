@@ -20,6 +20,7 @@ Other platforms haven't been worked on yet.
 - Graphics, terrain loading and item icons are lighter on memory and performance.
 - Keyboard and gamepad input are turned on.
 - Multiplayer goes through a [relay server](Server/README.md), because browsers can't open the connections the original game uses. It uses the community friend server at `hamp.erisws.com`.
+- Items with their own icon, texture and mesh are downloaded once and kept in the browser, instead of being sent again every time.
 
 ## How it works
 

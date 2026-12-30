@@ -3,6 +3,9 @@ using System.Collections.Generic;
 public class ExtraInventoryData
 {
 	private Dictionary<string, object> data = new Dictionary<string, object>();
+#if UNITY_WEBGL && !UNITY_EDITOR
+	public List<PackedPart> parts;
+#endif
 
 	public void SaveSubItem(InventoryItem to_store, string sub_item_name)
 	{

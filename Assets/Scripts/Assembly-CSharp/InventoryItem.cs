@@ -6,6 +6,84 @@ using UnityEngine;
 public class InventoryItem
 {
 	private Dictionary<string, object> data = new Dictionary<string, object>();
+#if UNITY_WEBGL && !UNITY_EDITOR
+	// Never changed once set, so copies of an item can share it.
+	private List<PackedPart> parts;
+
+	public PackedPart GetPart(PackedPart.kind_t kind)
+	{
+		if (parts != null)
+		{
+			foreach (PackedPart part in parts)
+			{
+				if (part.kind == kind)
+				{
+					return part;
+				}
+			}
+		}
+		return null;
+	}
+
+	// The same item with everything stored the original way.
+	private Dictionary<string, object> GetAllData()
+	{
+		Dictionary<string, object> all = new Dictionary<string, object>(data);
+		foreach (PackedPart part in parts)
+		{
+			part.ForEach(delegate(string key, int value)
+			{
+				all[key] = value;
+			});
+		}
+		return all;
+	}
+
+	private static bool HaveSameParts(InventoryItem a, InventoryItem b)
+	{
+		int count = ((a.parts != null) ? a.parts.Count : 0);
+		if (count != ((b.parts != null) ? b.parts.Count : 0))
+		{
+			return false;
+		}
+		for (int i = 0; i < count; i++)
+		{
+			PackedPart other = b.GetPart(a.parts[i].kind);
+			if (other == null || other.id != a.parts[i].id)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private void SetParts(List<PackedPart> new_parts)
+	{
+		parts = new_parts;
+		bool mixed = false;
+		foreach (PackedPart part in parts)
+		{
+			mixed |= GetPart(part.kind) != part;
+		}
+		foreach (string key in data.Keys)
+		{
+			mixed |= PackedPart.IsPartKey(key);
+		}
+		if (mixed)
+		{
+			// Some values of a part are stored separately. Rare, so just do it the original way.
+			Dictionary<string, object> loose = data;
+			data = new Dictionary<string, object>();
+			data = GetAllData();
+			foreach (KeyValuePair<string, object> entry in loose)
+			{
+				data[entry.Key] = entry.Value;
+			}
+			parts = null;
+		}
+	}
+
+#endif
 
 	public string item_name => GetString("item_id");
 
@@ -30,6 +108,9 @@ public class InventoryItem
 		{
 			return;
 		}
+#if UNITY_WEBGL && !UNITY_EDITOR
+		parts = extra_data.parts;
+#endif
 		foreach (KeyValuePair<string, object> item in extra_data.GetDataForCopying())
 		{
 			if (!data.ContainsKey(item.Key))
@@ -110,22 +191,54 @@ public class InventoryItem
 		{
 			return (int)data[key];
 		}
+#if UNITY_WEBGL && !UNITY_EDITOR
+		if (parts != null)
+		{
+			foreach (PackedPart part in parts)
+			{
+				if (part.TryGet(key, out var value))
+				{
+					return value;
+				}
+			}
+		}
+#endif
 		return 0;
 	}
 
 	public int DataSize()
 	{
+#if UNITY_WEBGL && !UNITY_EDITOR
+		if (parts != null)
+		{
+			int size = data.Count;
+			foreach (PackedPart part in parts)
+			{
+				size += part.count;
+			}
+			return size;
+		}
+#endif
 		return data.Count;
 	}
 
 	public Dictionary<string, object> GetRawData()
 	{
+#if UNITY_WEBGL && !UNITY_EDITOR
+		if (parts != null)
+		{
+			return GetAllData();
+		}
+#endif
 		return data;
 	}
 
 	public ExtraInventoryData GetExtraDataCopy()
 	{
 		ExtraInventoryData extraInventoryData = new ExtraInventoryData();
+#if UNITY_WEBGL && !UNITY_EDITOR
+		extraInventoryData.parts = parts;
+#endif
 		foreach (KeyValuePair<string, object> datum in data)
 		{
 			if (datum.Value.GetType() == typeof(short))
@@ -206,6 +319,19 @@ public class InventoryItem
 				}
 			}
 		}
+#if UNITY_WEBGL && !UNITY_EDITOR
+		if (parts != null)
+		{
+			// Saves keep the original format, so they never depend on downloaded files.
+			foreach (PackedPart part in parts)
+			{
+				part.ForEach(delegate(string key, int value)
+				{
+					dictionary3[key] = value;
+				});
+			}
+		}
+#endif
 		file.SetShort(prefix + "_n_shorts", dictionary.Count, filesegment);
 		int num3 = 0;
 		foreach (KeyValuePair<string, short> item in dictionary)
@@ -346,18 +472,51 @@ public class InventoryItem
 			outgoing.PutString(entry.Key);
 			outgoing.PutString(entry.Value);
 		}
+#if UNITY_WEBGL && !UNITY_EDITOR
+		int part_values = 0;
+		if (parts != null)
+		{
+			foreach (PackedPart part in parts)
+			{
+				part_values += part.count;
+			}
+		}
+		outgoing.PutShort((float)(longs.Count + part_values));
+#else
 		outgoing.PutShort((float)longs.Count);
+#endif
 		foreach (KeyValuePair<string, int> entry in longs)
 		{
 			outgoing.PutString(entry.Key);
 			outgoing.PutLong(entry.Value);
 		}
+#if UNITY_WEBGL && !UNITY_EDITOR
+		if (parts != null)
+		{
+			foreach (PackedPart part in parts)
+			{
+				if (part.IsKnownToRelay())
+				{
+					part.PackReference(outgoing);
+					continue;
+				}
+				part.ForEach(delegate(string key, int value)
+				{
+					outgoing.PutString(key);
+					outgoing.PutLong(value);
+				});
+			}
+		}
+#endif
 	}
 
 	public static InventoryItem UnpackFromWeb(Packet incoming)
 	{
 		InventoryItem item = new InventoryItem("");
 		int count = incoming.GetShort();
+#if UNITY_WEBGL && !UNITY_EDITOR
+		List<PackedPart> new_parts = null;
+#endif
 		for (int i = 0; i < count; i++)
 		{
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -382,11 +541,29 @@ public class InventoryItem
 		{
 #if UNITY_WEBGL && !UNITY_EDITOR
 			string key = incoming.GetKey();
+			if (PackedPart.IsReference(key))
+			{
+				PackedPart part = PackedPart.Read(incoming, out var replaced);
+				if (part == null)
+				{
+					return item;
+				}
+				new_parts = new_parts ?? new List<PackedPart>();
+				new_parts.Add(part);
+				i += replaced - 1;
+				continue;
+			}
 #else
 			string key = incoming.GetString();
 #endif
 			item.data[key] = incoming.GetLong();
 		}
+#if UNITY_WEBGL && !UNITY_EDITOR
+		if (new_parts != null)
+		{
+			item.SetParts(new_parts);
+		}
+#endif
 		return item;
 	}
 
@@ -409,6 +586,21 @@ public class InventoryItem
 		{
 			return false;
 		}
+#if UNITY_WEBGL && !UNITY_EDITOR
+		if (!HaveSameParts(this, other))
+		{
+			// The same item can also be stored the original way, for example from a save.
+			if (DataSize() != other.DataSize() || GetHashCode() != other.GetHashCode())
+			{
+				return false;
+			}
+			InventoryItem a = new InventoryItem("");
+			InventoryItem b = new InventoryItem("");
+			a.data = GetRawData();
+			b.data = other.GetRawData();
+			return a.Equals(b);
+		}
+#endif
 		if (data.Count != other.data.Count)
 		{
 			return false;
@@ -467,6 +659,15 @@ public class InventoryItem
 				num += ((int)datum.Value).GetHashCode();
 			}
 		}
+#if UNITY_WEBGL && !UNITY_EDITOR
+		if (parts != null)
+		{
+			foreach (PackedPart part in parts)
+			{
+				num += part.GetHashCode();
+			}
+		}
+#endif
 		return num;
 	}
 

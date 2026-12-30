@@ -227,6 +227,11 @@ public class Packet
 		return known_keys[slot] = GetString();
 	}
 
+	public void SetUnreadable()
+	{
+		unreadable = true;
+	}
+
 	// Exceptions can't be caught in the browser build, so check before reading.
 	private bool CanRead(int length)
 	{

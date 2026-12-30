@@ -739,15 +739,9 @@ public class inventory_ctr : MonoBehaviour, OrderedStart
 		return GetItemOverwriteName(item.item_name);
 	}
 
-	public GameObject GenerateCustomModel(InventoryItem item)
+#if UNITY_WEBGL && !UNITY_EDITOR
+	private void ReadCustomMesh(InventoryItem item, List<Vector3> list, List<int> list2, List<Vector3> list3, List<Vector2> list4)
 	{
-		GameObject gameObject = new GameObject("CUSTOM MODEL");
-		gameObject.AddComponent<MeshFilter>();
-		gameObject.AddComponent<MeshRenderer>();
-		List<Vector3> list = new List<Vector3>();
-		List<int> list2 = new List<int>();
-		List<Vector3> list3 = new List<Vector3>();
-		List<Vector2> list4 = new List<Vector2>();
 		int @long = item.GetLong("n_mesh_verts");
 		for (int i = 0; i < @long; i++)
 		{
@@ -768,13 +762,10 @@ public class inventory_ctr : MonoBehaviour, OrderedStart
 		{
 			list4.Add(new Vector2((float)item.GetLong("mesh_uX" + l) / 100f, (float)item.GetLong("mesh_uY" + l) / 100f));
 		}
-		Mesh mesh = new Mesh();
-		mesh.vertices = list.ToArray();
-		mesh.triangles = list2.ToArray();
-		mesh.normals = list3.ToArray();
-		mesh.uv = list4.ToArray();
-		gameObject.GetComponent<MeshFilter>().mesh = mesh;
-		gameObject.GetComponent<MeshRenderer>().material = new Material(mobile_diffuse);
+	}
+
+	private byte[] ReadCustomTexture(InventoryItem item)
+	{
 		int long5 = item.GetLong("n_tex_bts");
 		byte[] array = new byte[long5];
 		byte[] array2 = null;
@@ -795,6 +786,83 @@ public class inventory_ctr : MonoBehaviour, OrderedStart
 				num2++;
 			}
 		}
+		return array;
+	}
+
+#endif
+	public GameObject GenerateCustomModel(InventoryItem item)
+	{
+		GameObject gameObject = new GameObject("CUSTOM MODEL");
+		gameObject.AddComponent<MeshFilter>();
+		gameObject.AddComponent<MeshRenderer>();
+		List<Vector3> list = new List<Vector3>();
+		List<int> list2 = new List<int>();
+		List<Vector3> list3 = new List<Vector3>();
+		List<Vector2> list4 = new List<Vector2>();
+#if UNITY_WEBGL && !UNITY_EDITOR
+		PackedPart mesh_part = item.GetPart(PackedPart.kind_t.mesh);
+		if (mesh_part != null)
+		{
+			mesh_part.ReadMesh(list, list2, list3, list4);
+		}
+		else
+		{
+			ReadCustomMesh(item, list, list2, list3, list4);
+		}
+#else
+		int @long = item.GetLong("n_mesh_verts");
+		for (int i = 0; i < @long; i++)
+		{
+			list.Add(new Vector3((float)item.GetLong("mesh_vX" + i) / 100f, (float)item.GetLong("mesh_vY" + i) / 100f, (float)item.GetLong("mesh_vZ" + i) / 100f));
+		}
+		int long2 = item.GetLong("n_mesh_tris");
+		for (int j = 0; j < long2; j++)
+		{
+			list2.Add(item.GetLong("mesh_tri" + j));
+		}
+		int long3 = item.GetLong("n_mesh_normals");
+		for (int k = 0; k < long3; k++)
+		{
+			list3.Add(new Vector3((float)item.GetLong("mesh_nX" + k) / 100f, (float)item.GetLong("mesh_nY" + k) / 100f, (float)item.GetLong("mesh_nZ" + k) / 100f));
+		}
+		int long4 = item.GetLong("n_mesh_uvs");
+		for (int l = 0; l < long4; l++)
+		{
+			list4.Add(new Vector2((float)item.GetLong("mesh_uX" + l) / 100f, (float)item.GetLong("mesh_uY" + l) / 100f));
+		}
+#endif
+		Mesh mesh = new Mesh();
+		mesh.vertices = list.ToArray();
+		mesh.triangles = list2.ToArray();
+		mesh.normals = list3.ToArray();
+		mesh.uv = list4.ToArray();
+		gameObject.GetComponent<MeshFilter>().mesh = mesh;
+		gameObject.GetComponent<MeshRenderer>().material = new Material(mobile_diffuse);
+#if UNITY_WEBGL && !UNITY_EDITOR
+		PackedPart texture_part = item.GetPart(PackedPart.kind_t.texture);
+		byte[] array = ((texture_part != null) ? texture_part.image : ReadCustomTexture(item));
+#else
+		int long5 = item.GetLong("n_tex_bts");
+		byte[] array = new byte[long5];
+		byte[] array2 = null;
+		int num = 0;
+		int num2 = 0;
+		for (int m = 0; m < long5; m++)
+		{
+			if (array2 == null)
+			{
+				array2 = BitConverter.GetBytes(item.GetLong("Tb" + num2));
+			}
+			array[m] = array2[num];
+			num++;
+			if (num == 4)
+			{
+				num = 0;
+				array2 = null;
+				num2++;
+			}
+		}
+#endif
 		Texture2D texture2D = new Texture2D(64, 64);
 		texture2D.LoadImage(array);
 		gameObject.GetComponent<MeshRenderer>().material.mainTexture = texture2D;

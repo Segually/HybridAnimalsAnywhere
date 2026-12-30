@@ -12,7 +12,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut terminate = signal(SignalKind::terminate())?;
     tokio::select! {
-        _ = session::serve(listener, Arc::new(config)) => {}
+        result = session::serve(listener, Arc::new(config)) => result?,
         _ = terminate.recv() => {}
         _ = tokio::signal::ctrl_c() => {}
     }

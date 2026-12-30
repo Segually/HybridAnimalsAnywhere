@@ -1,4 +1,4 @@
-use std::{collections::HashSet, env, net::IpAddr, str::FromStr, time::Duration};
+use std::{collections::HashSet, env, net::IpAddr, path::PathBuf, str::FromStr, time::Duration};
 
 pub struct Config {
     pub listen: String,
@@ -17,6 +17,12 @@ pub struct Config {
     pub dead_after: Duration,
     /// Stop reading from the game server while this much is unprocessed by the browser.
     pub window_bytes: usize,
+    /// Where to keep parts of packed items. Without it, items are sent the original way.
+    pub parts_directory: Option<PathBuf>,
+    /// Where browsers download them.
+    pub parts_url: String,
+    pub parts_max_bytes: u64,
+    pub parts_max_age: Duration,
     /// Tests only: there is deliberately no environment variable for this.
     pub allow_private_addresses: bool,
 }
@@ -37,6 +43,10 @@ impl Default for Config {
             grant_lifetime: Duration::from_secs(60),
             dead_after: Duration::from_secs(120),
             window_bytes: 512 * 1024,
+            parts_directory: None,
+            parts_url: "/parts/".into(),
+            parts_max_bytes: 2048 << 20,
+            parts_max_age: Duration::from_secs(7 * 24 * 60 * 60),
             allow_private_addresses: false,
         }
     }
@@ -58,6 +68,16 @@ impl Config {
         set_seconds(&mut c.connect_timeout, "HA_RELAY_CONNECT_TIMEOUT")?;
         set_seconds(&mut c.grant_lifetime, "HA_RELAY_GRANT_LIFETIME")?;
         set_seconds(&mut c.dead_after, "HA_RELAY_DEAD_AFTER")?;
+        c.parts_directory = env::var_os("HA_RELAY_PARTS_DIR")
+            .filter(|d| !d.is_empty())
+            .map(PathBuf::from);
+        set(&mut c.parts_url, "HA_RELAY_PARTS_URL")?;
+        let mut megabytes = c.parts_max_bytes >> 20;
+        set(&mut megabytes, "HA_RELAY_PARTS_MAX_MB")?;
+        c.parts_max_bytes = megabytes.saturating_mul(1 << 20);
+        let mut days: u32 = 7;
+        set(&mut days, "HA_RELAY_PARTS_DAYS")?;
+        c.parts_max_age = Duration::from_secs(days as u64 * 24 * 60 * 60);
         Ok(c)
     }
 }

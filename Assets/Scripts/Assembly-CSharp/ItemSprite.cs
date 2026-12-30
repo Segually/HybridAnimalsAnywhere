@@ -1097,7 +1097,8 @@ public class ItemSprite : MonoBehaviour
 		}
 	}
 
-	private Sprite LoadCustomGraphic(InventoryItem item)
+#if UNITY_WEBGL && !UNITY_EDITOR
+	private byte[] ReadCustomGraphic(InventoryItem item)
 	{
 		int @long = item.GetLong("n_img_bts");
 		byte[] array = new byte[@long];
@@ -1119,6 +1120,37 @@ public class ItemSprite : MonoBehaviour
 				num++;
 			}
 		}
+		return array;
+	}
+
+#endif
+	private Sprite LoadCustomGraphic(InventoryItem item)
+	{
+#if UNITY_WEBGL && !UNITY_EDITOR
+		PackedPart part = item.GetPart(PackedPart.kind_t.icon);
+		byte[] array = ((part != null) ? part.image : ReadCustomGraphic(item));
+#else
+		int @long = item.GetLong("n_img_bts");
+		byte[] array = new byte[@long];
+		int num = 0;
+		byte[] array2 = null;
+		int num2 = 0;
+		for (int i = 0; i < @long; i++)
+		{
+			if (array2 == null)
+			{
+				array2 = BitConverter.GetBytes(item.GetLong("ib" + num));
+			}
+			array[i] = array2[num2];
+			num2++;
+			if (num2 == 4)
+			{
+				num2 = 0;
+				array2 = null;
+				num++;
+			}
+		}
+#endif
 		custom_graphic_texture = new Texture2D(128, 128);
 		custom_graphic_texture.LoadImage(array);
 		return Sprite.Create(custom_graphic_texture, new Rect(0f, 0f, custom_graphic_texture.width, custom_graphic_texture.height), Vector2.zero);

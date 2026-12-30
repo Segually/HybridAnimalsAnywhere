@@ -12,18 +12,13 @@ The project currently uses Unity 2021.3.45f1, the engine version the original ga
 
 ## Faster packed items in the browser
 
-Multiplayer in the browser works through the [relay server](Server/README.md). This is the next step for it.
+"Packed items" are items that carry their own icon, texture and mesh. The game sends them as thousands of small values, so a few of them can make a chunk larger than 1 MB. In the browser, the [relay server](Server/README.md) now sends each different part once, as a file that the browser keeps.
 
-"Packed items" are items that carry their own icon, texture and mesh. The game sends them as thousands of small values, so a few of them can make a chunk larger than 1 MB. Browsers would load those parts separately instead:
+This is built and passes its automated tests, but **hasn't been tried with real packed items in the game yet**. Still to check:
 
-- The relay splits each packed item into its icon, texture and mesh, and stores each part on a CDN, named by a hash of its contents. Items that share a part share the file, so a variant with a new texture reuses the same mesh.
-- The browser receives a small item with references to its parts, loads them from the CDN and caches them in IndexedDB. The chunk loads right away and packed items appear once their parts arrive.
-- When a browser player sends a packed item back, the relay rebuilds the full original item. If the relay no longer has a part, it asks the browser for it, so items are never damaged.
-- Storage is temporary. Parts that haven't been used for a while are deleted, with a limit on total size.
-- Only the relay can write to the CDN. It checks images before storing them, and bad ones can be blocked by their hash.
-- If the relay can't read a packet, it passes it on unchanged.
-
-This only applies to the browser version. Other platforms and the original servers aren't affected.
+- Icons, textures and models look right, including on hats.
+- Items placed by a browser player look right to players on other platforms.
+- Items brought back to singleplayer are still intact after saving and reloading.
 
 ## More platforms
 

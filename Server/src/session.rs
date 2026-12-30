@@ -4,9 +4,14 @@
 //! and gets back `{"type":"ready","session"}` or `{"type":"error","code"}`. After that,
 //! binary messages are the game's own bytes, and text messages from the browser are the
 //! number of bytes it has processed since its last report.
+//!
+//! A browser that also sends `"parts":true` gets `"parts":"<url>"` back if packed items are
+//! split up. The relay then sends the text `part:<file>` before the first bytes that refer to
+//! a file. If the browser can't download it, it sends `get:<file>` and receives the text
+//! `data:<file>` with the contents in the next binary message.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io,
     net::{IpAddr, SocketAddr},
     sync::{
@@ -39,8 +44,11 @@ use tokio_tungstenite::{
 
 use crate::{
     config::Config,
+    parts,
     policy::{Grants, Sessions, resolve},
     protocol::{FriendReader, Kind},
+    store::{Store, file_name},
+    transform::{Content, Packer, Unpacker, Writer},
 };
 
 const VERSION: u32 = 1;
@@ -51,11 +59,18 @@ const PING_EVERY: Duration = Duration::from_secs(20);
 /// How long one write may make no progress before the other side counts as gone.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(120);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(30);
+const CLEAN_EVERY: Duration = Duration::from_secs(10 * 60);
+/// More different parts than this on one connection are sent the original way.
+const MAX_KNOWN_PARTS: usize = 5000;
+/// A reference is much smaller than what it stands for. This limit keeps browsers from using
+/// that to flood a game server.
+const UNPACKED_BYTES_PER_SECOND: f64 = 2e6;
 
 struct Relay {
     config: Arc<Config>,
     sessions: Sessions,
     per_ip: Mutex<HashMap<IpAddr, usize>>,
+    store: Option<Arc<Store>>,
 }
 
 #[derive(Deserialize)]
@@ -68,14 +83,36 @@ struct Hello {
     port: u16,
     #[serde(default)]
     session: String,
+    #[serde(default)]
+    parts: bool,
 }
 
-pub async fn serve(listener: TcpListener, config: Arc<Config>) {
+pub async fn serve(listener: TcpListener, config: Arc<Config>) -> io::Result<()> {
+    let store = match &config.parts_directory {
+        Some(directory) => Some(Arc::new(Store::open(
+            directory,
+            config.parts_max_bytes,
+            config.parts_max_age,
+        )?)),
+        None => None,
+    };
+    if let Some(store) = store.clone() {
+        tokio::spawn(async move {
+            loop {
+                sleep(CLEAN_EVERY).await;
+                let store = store.clone();
+                if let Ok(Err(error)) = tokio::task::spawn_blocking(move || store.clean()).await {
+                    eprintln!("can't clean up parts: {error}");
+                }
+            }
+        });
+    }
     let slots = Arc::new(Semaphore::new(config.max_connections));
     let relay = Arc::new(Relay {
         config,
         sessions: Sessions::default(),
         per_ip: Mutex::default(),
+        store,
     });
     loop {
         let (stream, peer) = match listener.accept().await {
@@ -140,6 +177,11 @@ impl Relay {
             Ok(Some(Ok(Message::Text(text)))) => serde_json::from_str::<Hello>(&text).ok(),
             _ => None,
         };
+        let store = self.store.as_ref().filter(|_| {
+            hello
+                .as_ref()
+                .is_some_and(|hello| hello.parts && hello.role == "game")
+        });
         let (server, session) = match self.open(hello).await {
             Ok(opened) => opened,
             Err(code) => {
@@ -150,14 +192,16 @@ impl Relay {
             }
         };
         let token = session.as_ref().map(|s| s.token.as_str());
-        let reply = serde_json::json!({ "type": "ready", "session": token });
+        let parts = store.map(|_| self.config.parts_url.as_str());
+        let reply = serde_json::json!({ "type": "ready", "session": token, "parts": parts });
         if !matches!(
             timeout(limit, ws.send(Message::text(reply.to_string()))).await,
             Ok(Ok(()))
         ) {
             return;
         }
-        self.forward(ws, server, session).await;
+        self.forward(ws, server, session, store.map(|s| Parts::new(s)))
+            .await;
     }
 
     async fn accept(
@@ -270,19 +314,29 @@ impl Relay {
         ws: WebSocketStream<TcpStream>,
         server: TcpStream,
         session: Option<FriendSession>,
+        parts: Option<Parts<'_>>,
     ) {
         let (mut to_browser, mut from_browser) = ws.split();
         let (from_server, to_server) = server.into_split();
         let flow = Flow::default();
         let (queue, queued) = mpsc::channel(16);
+        let (request, requests) = mpsc::channel(MAX_KNOWN_PARTS);
+        let parts = parts.as_ref();
         {
-            let down = self.server_to_browser(from_server, &mut to_browser, &flow, session);
+            let down = self.server_to_browser(
+                from_server,
+                &mut to_browser,
+                &flow,
+                session,
+                parts,
+                requests,
+            );
             let up = async {
                 // Separate from writing, so that progress reports still arrive while the
                 // server is slow to read. Otherwise both sides could wait forever.
                 tokio::join!(
-                    read_browser(&mut from_browser, queue, &flow),
-                    write_server(to_server, queued)
+                    read_browser(&mut from_browser, queue, request, &flow),
+                    write_server(to_server, queued, parts)
                 );
             };
             tokio::select! {
@@ -305,21 +359,32 @@ impl Relay {
         browser: &mut (impl Sink<Message, Error = WsError> + Unpin),
         flow: &Flow,
         session: Option<FriendSession>,
+        parts: Option<&Parts<'_>>,
+        mut requests: mpsc::Receiver<String>,
     ) {
+        let mut packer = Packer::default();
         let mut friend_reader = session.is_some().then(FriendReader::default);
         let mut buffer = vec![0; READ_SIZE];
         let mut ping = interval(PING_EVERY.min(self.config.dead_after / 3));
         ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             let has_room = flow.waiting.load(Ordering::Acquire) < self.config.window_bytes;
-            let message = tokio::select! {
+            let mut messages = Vec::new();
+            tokio::select! {
                 _ = ping.tick() => {
                     if flow.last_heard.lock().unwrap().elapsed() > self.config.dead_after {
                         return;
                     }
-                    Message::Ping(Bytes::new())
+                    messages.push(Message::Ping(Bytes::new()));
                 }
-                _ = flow.progress.notified(), if !has_room => continue,
+                _ = flow.progress.notified(), if !has_room => {}
+                Some(name) = requests.recv() => {
+                    let Some(file) = parts.and_then(|parts| parts.load(&name)) else {
+                        return;
+                    };
+                    messages.push(Message::text(format!("data:{name}")));
+                    messages.push(Message::binary(file));
+                }
                 read = server.read(&mut buffer), if has_room => {
                     let data = match read {
                         Ok(length) if length > 0 => &buffer[..length],
@@ -333,17 +398,72 @@ impl Relay {
                             session.grants.add(found, expires);
                         }
                     }
-                    flow.waiting.fetch_add(data.len(), Ordering::AcqRel);
-                    Message::Binary(Bytes::copy_from_slice(data))
+                    let data = match parts {
+                        None => Bytes::copy_from_slice(data),
+                        Some(parts) => packer
+                            .read(data, |part| {
+                                let name = file_name(part.kind, &part.id);
+                                let keep = parts.keep(part);
+                                if keep {
+                                    messages.push(Message::text(format!("part:{name}")));
+                                }
+                                keep
+                            })
+                            .into(),
+                    };
+                    if !data.is_empty() {
+                        flow.waiting.fetch_add(data.len(), Ordering::AcqRel);
+                        messages.push(Message::Binary(data));
+                    }
                 }
             };
-            if !matches!(
-                timeout(WRITE_TIMEOUT, browser.send(message)).await,
-                Ok(Ok(()))
-            ) {
-                return;
+            for message in messages {
+                if !matches!(
+                    timeout(WRITE_TIMEOUT, browser.send(message)).await,
+                    Ok(Ok(()))
+                ) {
+                    return;
+                }
             }
         }
+    }
+}
+
+/// The parts one browser was told about. It can only use these.
+struct Parts<'a> {
+    store: &'a Store,
+    known: Mutex<HashSet<String>>,
+}
+
+impl<'a> Parts<'a> {
+    fn new(store: &'a Store) -> Self {
+        Self {
+            store,
+            known: Mutex::default(),
+        }
+    }
+
+    fn keep(&self, part: &parts::Part) -> bool {
+        let mut known = self.known.lock().unwrap();
+        if known.contains(&part.id) {
+            return true;
+        }
+        if known.len() >= MAX_KNOWN_PARTS || !self.store.keep(part) {
+            return false;
+        }
+        known.insert(part.id.clone());
+        true
+    }
+
+    fn load(&self, name: &str) -> Option<Vec<u8>> {
+        let (id, extension) = name.split_once('.')?;
+        let kind = [parts::Kind::Icon, parts::Kind::Mesh]
+            .into_iter()
+            .find(|kind| kind.extension() == extension)?;
+        if !self.known.lock().unwrap().contains(id) {
+            return None;
+        }
+        self.store.load(kind, id)
     }
 }
 
@@ -367,6 +487,7 @@ impl Default for Flow {
 async fn read_browser(
     browser: &mut (impl Stream<Item = Result<Message, WsError>> + Unpin),
     queue: mpsc::Sender<Bytes>,
+    requests: mpsc::Sender<String>,
     flow: &Flow,
 ) {
     while let Some(Ok(message)) = browser.next().await {
@@ -378,6 +499,12 @@ async fn read_browser(
                 }
             }
             Message::Text(text) => {
+                if let Some(name) = text.strip_prefix("get:") {
+                    if requests.try_send(name.into()).is_err() {
+                        return;
+                    }
+                    continue;
+                }
                 let Ok(processed) = text.parse::<usize>() else {
                     return;
                 };
@@ -394,16 +521,64 @@ async fn read_browser(
     }
 }
 
-async fn write_server(mut server: OwnedWriteHalf, mut queue: mpsc::Receiver<Bytes>) {
+async fn write_server(
+    mut server: OwnedWriteHalf,
+    mut queue: mpsc::Receiver<Bytes>,
+    parts: Option<&Parts<'_>>,
+) {
+    let mut unpacker = Unpacker::default();
+    let mut writer = Writer::default();
     while let Some(data) = queue.recv().await {
-        if !matches!(
-            timeout(WRITE_TIMEOUT, server.write_all(&data)).await,
-            Ok(Ok(()))
-        ) {
+        let Some(parts) = parts else {
+            if !write(&mut server, &data).await {
+                return;
+            }
+            continue;
+        };
+        let steps = unpacker.read(&data, &parts.known.lock().unwrap());
+        let Some(steps) = steps else {
+            return;
+        };
+        let mut frames = Vec::new();
+        for step in steps {
+            if step.start {
+                writer.restart(step.stream);
+            }
+            match step.content {
+                Content::Bytes(bytes) => {
+                    writer.write(&mut frames, step.stream, &bytes, step.end);
+                }
+                Content::Part { kind, id, entries } => {
+                    // Without the exact original values the item would be damaged, so it's
+                    // better to end the connection.
+                    let part = parts.store.load(kind, &id);
+                    let part = part.and_then(|file| parts::unpack(kind, &file));
+                    let Some((bytes, _)) = part.filter(|(_, count)| *count == entries) else {
+                        eprintln!("a part went missing");
+                        return;
+                    };
+                    writer.write(&mut frames, step.stream, &bytes, step.end);
+                    if !write(&mut server, &frames).await {
+                        return;
+                    }
+                    frames.clear();
+                    let pause = bytes.len() as f64 / UNPACKED_BYTES_PER_SECOND;
+                    sleep(Duration::from_secs_f64(pause)).await;
+                }
+            }
+        }
+        if !write(&mut server, &frames).await {
             return;
         }
     }
     let _ = server.shutdown().await;
+}
+
+async fn write(server: &mut OwnedWriteHalf, data: &[u8]) -> bool {
+    matches!(
+        timeout(WRITE_TIMEOUT, server.write_all(data)).await,
+        Ok(Ok(()))
+    )
 }
 
 async fn close(ws: &mut WebSocketStream<TcpStream>) {

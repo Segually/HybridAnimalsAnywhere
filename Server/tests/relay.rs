@@ -32,7 +32,7 @@ async fn start(friend: SocketAddr, change: impl FnOnce(&mut Config)) -> SocketAd
     };
     change(&mut config);
     let (listener, address) = listen().await;
-    tokio::spawn(session::serve(listener, Arc::new(config)));
+    tokio::spawn(async { session::serve(listener, Arc::new(config)).await.unwrap() });
     address
 }
 
@@ -393,4 +393,114 @@ async fn load() {
             .join("\n")
     );
     assert_eq!(connected, PLAYERS);
+}
+
+#[tokio::test]
+async fn packed_items_become_files_and_come_back() {
+    let entry = |key: &str, value: i32| {
+        let mut out = (key.len() as i16 * 2).to_le_bytes().to_vec();
+        out.extend(key.bytes().flat_map(|b| [b, 0]));
+        out.extend(value.to_le_bytes());
+        out
+    };
+    let mut message = vec![13, 7];
+    message.extend(entry("n_mesh_tris", 3000));
+    for i in 0..3000 {
+        message.extend(entry(&format!("mesh_tri{i}"), i % 500 + 1));
+    }
+    message.extend([1, 2, 3]);
+    let frames = |message: &[u8]| {
+        let (mut out, count) = (Vec::new(), message.len().div_ceil(8000));
+        for (i, data) in message.chunks(8000).enumerate() {
+            out.extend((data.len() as i16 + 9).to_le_bytes());
+            let status = match (i == 0, i + 1 == count) {
+                (true, true) => 3,
+                (true, false) => 2,
+                (false, false) => 1,
+                (false, true) => 0,
+            };
+            out.extend([1, 1, status]);
+            out.extend((data.len() as i32).to_le_bytes());
+            out.extend(data);
+        }
+        out
+    };
+    let original = frames(&message);
+
+    let directory = std::env::temp_dir().join(format!("ha-relay-parts-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    let (friend_listener, friend_address) = listen().await;
+    let (game_listener, game_address) = listen().await;
+    friend_server(friend_listener, join_info(game_address));
+    let relay = start(friend_address, |c| {
+        c.parts_directory = Some(directory.clone())
+    })
+    .await;
+    let (mut f, session) = friend(relay).await;
+    receive(&mut f, join_info(game_address).len(), true).await;
+
+    // A browser that doesn't ask for parts gets the original bytes.
+    let (mut g, reply) = game(relay, "game", game_address, &session).await;
+    assert!(reply["parts"].is_null());
+    let (mut server, _) = game_listener.accept().await.unwrap();
+    server.write_all(&original).await.unwrap();
+    assert!(receive(&mut g, original.len(), true).await == original);
+
+    let request = json!({ "v": 1, "role": "game", "ip": game_address.ip().to_string(),
+        "port": game_address.port(), "session": session, "parts": true });
+    let (mut g, reply) = hello(relay, request).await;
+    assert_eq!(reply["parts"], "/parts/");
+    let (mut server, _) = game_listener.accept().await.unwrap();
+    server.write_all(&original).await.unwrap();
+
+    let (mut names, mut small) = (Vec::new(), Vec::new());
+    while !small.ends_with(&[1, 2, 3]) {
+        match g.next().await.unwrap().unwrap() {
+            Message::Text(notice) => names.push(notice.strip_prefix("part:").unwrap().to_string()),
+            Message::Binary(data) => small.extend_from_slice(&data),
+            _ => {}
+        }
+    }
+    assert_eq!(names.len(), 1);
+    let name = &names[0];
+    assert!(small.len() < 300, "{}", small.len());
+
+    let stored = std::fs::read(directory.join(name)).unwrap();
+    g.send(Message::text(format!("get:{name}"))).await.unwrap();
+    let mut answer = Vec::new();
+    while answer.len() < 2 {
+        match g.next().await.unwrap().unwrap() {
+            Message::Ping(_) => {}
+            message => answer.push(message),
+        }
+    }
+    assert_eq!(
+        answer,
+        [
+            Message::text(format!("data:{name}")),
+            Message::binary(stored)
+        ]
+    );
+
+    // Send the small version back: the game server gets the full item.
+    g.send(Message::binary(small)).await.unwrap();
+    let (mut got, mut data) = (Vec::new(), vec![0; 65536]);
+    while !got.ends_with(&[1, 2, 3]) {
+        let length = server.read(&mut data).await.unwrap();
+        assert!(length > 0);
+        got.extend_from_slice(&data[..length]);
+    }
+    let mut back = Vec::new();
+    let mut rest = &got[..];
+    while !rest.is_empty() {
+        let length = i16::from_le_bytes([rest[0], rest[1]]) as usize;
+        back.extend_from_slice(&rest[9..length]);
+        rest = &rest[length..];
+    }
+    assert!(back == message);
+
+    // Other files can't be requested.
+    g.send(Message::text("get:../../etc/passwd")).await.unwrap();
+    assert!(matches!(g.next().await, Some(Ok(Message::Close(_)))));
+    std::fs::remove_dir_all(&directory).unwrap();
 }

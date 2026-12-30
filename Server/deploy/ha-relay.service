@@ -8,6 +8,10 @@ User=ha-relay
 Group=ha-relay
 ExecStart=/usr/local/bin/ha-relay
 EnvironmentFile=/etc/ha-relay.env
+# Readable by nginx, which serves the packed item files in it.
+StateDirectory=ha-relay
+StateDirectoryMode=0755
+UMask=0022
 Restart=on-failure
 RestartSec=3
 
