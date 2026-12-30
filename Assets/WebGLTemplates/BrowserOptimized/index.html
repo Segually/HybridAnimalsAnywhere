@@ -14,11 +14,14 @@
       var canvas = document.getElementById('unity-canvas');
       var statusText = document.getElementById('load-status');
       function resizeCanvas() {
-        var width = Math.max(1, Math.min(window.innerWidth, window.innerHeight * 16 / 9));
+        var width = Math.max(1, window.innerWidth);
+        var height = Math.max(1, window.innerHeight);
+        // Fill the window at any shape, but never render more pixels than 1280x720.
+        var scale = Math.min(1, Math.sqrt(1280 * 720 / (width * height)));
         canvas.style.width = width + 'px';
-        canvas.style.height = width * 9 / 16 + 'px';
-        canvas.width = Math.max(1, Math.round(Math.min(width, 1280)));
-        canvas.height = Math.max(1, Math.round(canvas.width * 9 / 16));
+        canvas.style.height = height + 'px';
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
       }
       resizeCanvas();
       window.addEventListener('resize', resizeCanvas);

@@ -2,16 +2,22 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
+using UnityEngine.ResourceManagement.ResourceLocations;
 
-// Existing game code reads these assets synchronously. WebGL must finish their
-// asynchronous loads before opening the menu, and retain the handles afterwards.
+// Existing game code reads these assets synchronously. WebGL cannot wait for a
+// download, but it can read synchronously from an asset bundle that is already
+// loaded. So load only the bundles before opening the menu, and keep them loaded.
 public static class WebGLSynchronousAssets
 {
-    private static readonly Dictionary<string, AsyncOperationHandle> assets =
-        new Dictionary<string, AsyncOperationHandle>(StringComparer.Ordinal);
+    private const string Folder = "Assets/SYNCHRONOUS/";
+
+    // One small asset per bundle. Holding its handle keeps the bundle loaded.
+    private static readonly List<AsyncOperationHandle> anchors = new List<AsyncOperationHandle>();
+    private static AssetBundle[] bundles = new AssetBundle[0];
 
     public static bool IsReady { get; private set; }
 
@@ -28,82 +34,67 @@ public static class WebGLSynchronousAssets
             Addressables.Release(initialization);
             yield break;
         }
+        Addressables.Release(initialization);
 
-        var keys = new SortedSet<string>(StringComparer.Ordinal);
+        var seenBundles = new HashSet<string>(StringComparer.Ordinal);
         foreach (var locator in Addressables.ResourceLocators)
         {
             foreach (var key in locator.Keys)
             {
                 var path = key as string;
-                if (path != null && GetAssetType(path) != null)
-                    keys.Add(path);
+                IList<IResourceLocation> locations;
+                if (path == null || !path.StartsWith(Folder, StringComparison.Ordinal) ||
+                    !locator.Locate(path, typeof(UnityEngine.Object), out locations))
+                    continue;
+
+                var newBundle = false;
+                foreach (var dependency in locations[0].Dependencies)
+                    newBundle |= seenBundles.Add(dependency.InternalId);
+                if (newBundle)
+                    anchors.Add(Addressables.LoadAssetAsync<UnityEngine.Object>(locations[0]));
             }
         }
-        Addressables.Release(initialization);
 
-        if (keys.Count == 0)
+        if (anchors.Count == 0)
         {
             Debug.LogError("The WebGL Addressables catalog contains no SYNCHRONOUS assets. Rebuild Addressables for WebGL.");
             yield break;
         }
 
-        var pending = new List<AsyncOperationHandle>();
-        foreach (var path in keys)
-        {
-            AsyncOperationHandle handle;
-            var type = GetAssetType(path);
-            if (type == typeof(TextAsset))
-                handle = Addressables.LoadAssetAsync<TextAsset>(path);
-            else if (type == typeof(Texture2D))
-                handle = Addressables.LoadAssetAsync<Texture2D>(path);
-            else
-                handle = Addressables.LoadAssetAsync<GameObject>(path);
-            assets.Add(path, handle);
-            pending.Add(handle);
+        foreach (var anchor in anchors)
+            while (!anchor.IsDone)
+                yield return null;
 
-            // Keep the browser responsive and limit concurrent load operations.
-            if (pending.Count == 32)
-            {
-                foreach (var operation in pending)
-                    yield return operation;
-                pending.Clear();
-            }
-        }
-        foreach (var operation in pending)
-            yield return operation;
-
-        foreach (var entry in assets)
+        foreach (var anchor in anchors)
         {
-            if (entry.Value.Status != AsyncOperationStatus.Succeeded)
+            if (anchor.Status != AsyncOperationStatus.Succeeded)
             {
-                Debug.LogError("Unable to preload " + entry.Key + ": " + entry.Value.OperationException);
-                foreach (var handle in assets.Values)
+                Debug.LogError("Unable to load WebGL game assets: " + anchor.OperationException);
+                foreach (var handle in anchors)
                     Addressables.Release(handle);
-                assets.Clear();
+                anchors.Clear();
                 yield break;
             }
         }
+
+        bundles = AssetBundle.GetAllLoadedAssetBundles().ToArray();
         IsReady = true;
-        Debug.Log("WebGL synchronous assets ready: " + assets.Count);
+        Debug.Log("WebGL synchronous assets ready: " + seenBundles.Count + " bundles");
     }
 
     public static T Get<T>(string path) where T : UnityEngine.Object
     {
-        AsyncOperationHandle handle;
-        if (assets.TryGetValue(path.Replace('\\', '/'), out handle))
-            return handle.Result as T;
-        return null;
-    }
-
-    private static Type GetAssetType(string path)
-    {
-        if ((path.StartsWith("Assets/SYNCHRONOUS/TextFiles/", StringComparison.Ordinal) && path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) ||
-            (path.StartsWith("Assets/SYNCHRONOUS/BytesFiles/", StringComparison.Ordinal) && path.EndsWith(".bytes", StringComparison.OrdinalIgnoreCase)))
-            return typeof(TextAsset);
-        if (path.StartsWith("Assets/SYNCHRONOUS/Images/", StringComparison.Ordinal) && path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-            return typeof(Texture2D);
-        if (path.StartsWith("Assets/SYNCHRONOUS/Windows/", StringComparison.Ordinal) && path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
-            return typeof(GameObject);
+        path = path.Replace('\\', '/');
+        foreach (var locator in Addressables.ResourceLocators)
+        {
+            IList<IResourceLocation> locations;
+            if (!locator.Locate(path, typeof(T), out locations))
+                continue;
+            var name = locations[0].InternalId;
+            foreach (var bundle in bundles)
+                if (bundle.Contains(name))
+                    return bundle.LoadAsset<T>(name);
+        }
         return null;
     }
 }
