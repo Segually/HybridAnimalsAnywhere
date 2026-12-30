@@ -6,7 +6,7 @@ public class SpriteRandomizer : MonoBehaviour
 
 	private void Start()
 	{
-		MaterialSetUtil.SetMaterialMainTexture(GetComponent<MeshRenderer>(), possible_textures[UnityEngine.Random.Range(0, possible_textures.Length)], "randomized_sprite");
+		GetComponent<MeshRenderer>().material.mainTexture = possible_textures[UnityEngine.Random.Range(0, possible_textures.Length)];
 		UnityEngine.Object.Destroy(this);
 	}
 }

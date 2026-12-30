@@ -1,4 +1,4 @@
-*auto_version=43*
+*auto_version=42*
 *is_blank=true*
 *forced_biome=8*
 
@@ -36,6 +36,4 @@
 [9,1] = Low Stone Wall (rot 0)
 
 [3,6] = Birch Tree (Variant 1) (rot 1)
-
-[5,9] = Low Stone Wall (rot 1)
 

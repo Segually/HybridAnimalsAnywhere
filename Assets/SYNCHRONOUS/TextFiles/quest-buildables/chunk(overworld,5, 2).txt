@@ -1,4 +1,4 @@
-*auto_version=22*
+*auto_version=15*
 *is_blank=true*
 *forced_biome=1*
 
@@ -44,7 +44,4 @@
 	paint = *string* Glacier
 
 [6,0] = Stone Vein (Snowy) (rot 2)
-
-[8,4] = Pocket World Basement (Auto Teleport) (rot 0)
-	shack_id = *long* 9034
 

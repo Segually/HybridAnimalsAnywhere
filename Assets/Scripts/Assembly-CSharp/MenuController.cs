@@ -2,23 +2,26 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-public class MenuController : MonoBehaviour
+public class MenuController : MonoBehaviour, OrderedStart
 {
 	public static MenuController Instance;
 
-	public TextMeshProUGUI text_show_errors;
+	public Text text_show_errors;
 
-	public const int curr_terms_version = 12;
+	public static int curr_terms_version = 9;
 
-	public TextMeshProUGUI[] text_to_translate;
+	public Text[] text_to_translate;
 
 	public GameObject[] change_font_on_translate;
+
+	public Font translated_font;
+
+	public TMP_FontAsset translated_font_TMP;
 
 	public static bool on_press_back_to_menu = false;
 
@@ -40,9 +43,11 @@ public class MenuController : MonoBehaviour
 
 	public GameObject language_menu;
 
-	public TextMeshProUGUI settings_version;
+	public Text settings_version;
 
-	public TextMeshProUGUI submenu_header;
+	public RectTransform black;
+
+	public Text submenu_header;
 
 	public Color slot_active;
 
@@ -82,9 +87,9 @@ public class MenuController : MonoBehaviour
 
 	public Image graphics_sample_screenshot;
 
-	public TextMeshProUGUI graphics_about_text;
+	public Text graphics_about_text;
 
-	public TextMeshProUGUI graphics_about_text_R;
+	public Text graphics_about_text_R;
 
 	public GameObject[] volumeSlider_BGmusic;
 
@@ -126,6 +131,112 @@ public class MenuController : MonoBehaviour
 
 	private float tick = 0.4f;
 
+	public void Start_0()
+	{
+		Instance = this;
+		SetPlayerpPrefDefaults();
+		arrow_default_pos = edit_slot_popup_arrow.transform.localPosition;
+	}
+
+	public void Start_1()
+	{
+		PopupControl.Instance.error_log = "";
+		if (CreatureMorpher.Instance.all_creature_names.Count == 0)
+		{
+			bool file_exists = false;
+			List<string> textFileLines = ResourceControl.Instance.GetTextFileLines("AutoGen/(Auto Gen) Creatures List Default", ref file_exists);
+			if (file_exists)
+			{
+				foreach (string item in textFileLines)
+				{
+					if (!Startup.StringNullOrWhitespace(item))
+					{
+						CreatureMorpher.Instance.all_creature_names.Add(item);
+						CreatureMorpher.Instance.default_creature_names.Add(item);
+					}
+				}
+			}
+			file_exists = false;
+			List<string> textFileLines2 = ResourceControl.Instance.GetTextFileLines("AutoGen/(Auto Gen) Creatures List Premium", ref file_exists);
+			if (file_exists)
+			{
+				string key = "";
+				for (int i = 0; i < textFileLines2.Count; i++)
+				{
+					string text = textFileLines2[i];
+					if (Startup.StringNullOrWhitespace(text))
+					{
+						continue;
+					}
+					if (text[0] == '[')
+					{
+						key = text.Replace("[", "").Replace("]", "");
+						continue;
+					}
+					CreatureMorpher.Instance.all_creature_names.Add(text);
+					if (!CreatureMorpher.Instance.premium_creature_names.ContainsKey(key))
+					{
+						CreatureMorpher.Instance.premium_creature_names.Add(key, new List<string>());
+					}
+					CreatureMorpher.Instance.premium_creature_names[key].Add(text);
+				}
+			}
+		}
+		CreateNarwhal();
+		sp_creatures = new GameObject[3];
+		slot_header_inactive = sp_slots[0].transform.Find("slot num").gameObject.GetComponent<Text>().color;
+		slot_inactive = sp_slots[0].GetComponent<Image>().color;
+		PopupControl.Instance.black_background.GetComponent<Canvas>().worldCamera = Camera.main;
+		if (!GraphicsControl.Instance.initial_pixel_cap)
+		{
+			GraphicsControl.Instance.CapPixels();
+			GraphicsControl.Instance.initial_pixel_cap = true;
+		}
+		AudioControl.Instance.footstep_vol = (float)PlayerPrefs.GetInt("volume_footsteps") / 6f;
+		AudioControl.Instance.general_sfx_volume = (float)PlayerPrefs.GetInt("volume_sfx") / 6f;
+		if (on_press_back_to_menu)
+		{
+			PopupControl.Instance.HideAll();
+			AudioControl.Instance.PlayMenuMusic();
+			on_press_back_to_menu = false;
+			if (!Startup.StringNullOrEmpty(GameServerConnector.Instance.disconnected_string))
+			{
+				PopupControl.Instance.ShowMessage(GameServerConnector.Instance.disconnected_string);
+				GameServerConnector.Instance.disconnected_string = "";
+			}
+		}
+		GameServerReceiver.Instance.waiting_on_initial_zone_data = false;
+		GameServerReceiver.Instance.HideReportObjectButton();
+		if (FriendServerConnector.Instance.friend_server_connection.GetStatus() == Connection.connection_status.connected && FriendServerConnector.Instance.fully_logged_in)
+		{
+			FriendServerSender.Instance.UpdateWorldString();
+		}
+		AudioControl.Instance.SetMusicPitch(1f);
+		AudioControl.Instance.EndBattleMusic();
+		int num = PlayerPrefs.GetInt("show_errors");
+		ConsoleControl.Instance.show_errors = num == 1;
+		OnShowErrorsChanged();
+		int num2 = PopupControl.Instance.CurrAcceptedTermVersion();
+		if (num2 != 0 && curr_terms_version <= num2)
+		{
+			string @string = PlayerPrefs.GetString("must_update_by");
+			string string2 = PlayerPrefs.GetString("last_updated_version");
+			if (!string.IsNullOrWhiteSpace(@string) && !(string2 != Application.version))
+			{
+				if (!DateTime.TryParseExact(@string, "o", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var result) || !(DateTime.UtcNow > result))
+				{
+					return;
+				}
+				ShowUpdatePopup();
+			}
+			NoteMustUpdateBy(DateTime.UtcNow.AddDays(84.0));
+		}
+		else
+		{
+			PopupControl.Instance.ShowTermsPopup();
+		}
+	}
+
 	private void NoteMustUpdateBy(DateTime must_update_by)
 	{
 		PlayerPrefs.SetString("must_update_by", must_update_by.ToString("o"));
@@ -162,90 +273,48 @@ public class MenuController : MonoBehaviour
 		};
 		string text = TranslationControl.Instance.TranslateGeneral("You have not updated your game in a while...", "Menu");
 		string text2 = TranslationControl.Instance.TranslateGeneral("Would you like to check if new content is available?", "Menu");
-		PopupControl.Instance.ShowYesNo(text + "\n" + text2, PopupControl.context.yesno_ACTION);
+		PopupControl.Instance.ShowYesNo(text + "\n" + text2, "Yes", "No", PopupControl.context.yesno_ACTION);
 	}
 
 	public void TranslateMenuElements()
 	{
-		for (int i = 0; i < text_to_translate.Length; i++)
+		if (TranslationControl.Instance.use_language == TranslationControl.languages.Russian || TranslationControl.Instance.use_language == TranslationControl.languages.Thai)
 		{
-			TextMeshProUGUI text = text_to_translate[i];
-			text.text = TranslationControl.Instance.TranslateGeneral(text.text, "Menu");
-		}
-		switch (TranslationControl.Instance.use_language)
-		{
-		case TranslationControl.languages.English:
-		case TranslationControl.languages.Russian:
-		case TranslationControl.languages.Portuguese:
-		case TranslationControl.languages.Indonesian:
-		case TranslationControl.languages.Spanish:
-		case TranslationControl.languages.Thai:
-		case TranslationControl.languages.Arabic:
-		case TranslationControl.languages.German:
-		case TranslationControl.languages.Japanese:
-		case TranslationControl.languages.Korean:
-		case TranslationControl.languages.Polish:
-		case TranslationControl.languages.Turkish:
-		case TranslationControl.languages.Vietnamese:
-		case TranslationControl.languages.French:
-		case TranslationControl.languages.Italian:
-			ResourceControl.Instance.AssignMenuTitleImage(TranslationControl.Instance.use_language.ToString(), menu_title);
-			break;
-		}
-		string file_name = "";
-		switch (TranslationControl.Instance.use_language)
-		{
-		case TranslationControl.languages.English:
-			file_name = "English-random_expressions";
-			break;
-		case TranslationControl.languages.Russian:
-		case TranslationControl.languages.Portuguese:
-		case TranslationControl.languages.Indonesian:
-		case TranslationControl.languages.Spanish:
-		case TranslationControl.languages.Thai:
-		case TranslationControl.languages.Arabic:
-		case TranslationControl.languages.German:
-		case TranslationControl.languages.Japanese:
-		case TranslationControl.languages.Korean:
-		case TranslationControl.languages.Polish:
-		case TranslationControl.languages.Turkish:
-		case TranslationControl.languages.Vietnamese:
-		case TranslationControl.languages.French:
-		case TranslationControl.languages.Italian:
-		{
-			string text2 = TranslationControl.Instance.use_language.ToString();
-			file_name = "Translations/lang-" + text2 + "/" + text2 + "-random_expressions";
-			break;
-		}
-		}
-		bool file_exists = false;
-		List<string> textFileLines = ResourceControl.Instance.GetTextFileLines(file_name, ref file_exists);
-		if (!file_exists)
-		{
-			return;
-		}
-		List<string> list = new List<string>();
-		foreach (string item in textFileLines)
-		{
-			if (!Startup.StringNullOrWhitespace(item))
+			for (int i = 0; i < change_font_on_translate.Length; i++)
 			{
-				list.Add(item);
+				GameObject gameObject = change_font_on_translate[i];
+				if (gameObject.GetComponent<Text>() != null)
+				{
+					gameObject.GetComponent<Text>().font = translated_font;
+				}
+				else if (gameObject.GetComponent<TextMeshProUGUI>() != null)
+				{
+					gameObject.GetComponent<TextMeshProUGUI>().font = translated_font_TMP;
+				}
 			}
 		}
-		sub_title_expression.text = "\"" + list[curr_sub_text_expression].Trim() + "\"";
+		for (int j = 0; j < text_to_translate.Length; j++)
+		{
+			Text text = text_to_translate[j];
+			text.text = TranslationControl.Instance.TranslateGeneral(text.text, "Menu");
+		}
 	}
 
 	public void InvertedTranslateMenuElements()
 	{
 		for (int i = 0; i < text_to_translate.Length; i++)
 		{
-			TextMeshProUGUI text = text_to_translate[i];
+			Text text = text_to_translate[i];
 			text.text = TranslationControl.Instance.TranslateGeneralBackwards(text.text, "Menu");
 		}
 	}
 
 	public void ClickLanguageButton(int button_id)
 	{
+		if (button_id == 5 && (Application.platform == RuntimePlatform.IPhonePlayer || Application.platform == RuntimePlatform.OSXPlayer))
+		{
+			return;
+		}
 		if (TranslationControl.Instance.use_language != TranslationControl.languages.English)
 		{
 			InvertedTranslateMenuElements();
@@ -277,42 +346,6 @@ public class MenuController : MonoBehaviour
 			TranslationControl.Instance.use_language = TranslationControl.languages.Thai;
 			PlayerData.Instance.SetGlobalString("LANG", "THAI");
 			break;
-		case 6:
-			TranslationControl.Instance.use_language = TranslationControl.languages.Arabic;
-			PlayerData.Instance.SetGlobalString("LANG", "ARABIC");
-			break;
-		case 7:
-			TranslationControl.Instance.use_language = TranslationControl.languages.German;
-			PlayerData.Instance.SetGlobalString("LANG", "GERMAN");
-			break;
-		case 8:
-			TranslationControl.Instance.use_language = TranslationControl.languages.Japanese;
-			PlayerData.Instance.SetGlobalString("LANG", "JAPANESE");
-			break;
-		case 9:
-			TranslationControl.Instance.use_language = TranslationControl.languages.Korean;
-			PlayerData.Instance.SetGlobalString("LANG", "KOREAN");
-			break;
-		case 10:
-			TranslationControl.Instance.use_language = TranslationControl.languages.Polish;
-			PlayerData.Instance.SetGlobalString("LANG", "POLISH");
-			break;
-		case 11:
-			TranslationControl.Instance.use_language = TranslationControl.languages.Turkish;
-			PlayerData.Instance.SetGlobalString("LANG", "TURKISH");
-			break;
-		case 12:
-			TranslationControl.Instance.use_language = TranslationControl.languages.Vietnamese;
-			PlayerData.Instance.SetGlobalString("LANG", "VIETNAMESE");
-			break;
-		case 13:
-			TranslationControl.Instance.use_language = TranslationControl.languages.French;
-			PlayerData.Instance.SetGlobalString("LANG", "FRENCH");
-			break;
-		case 14:
-			TranslationControl.Instance.use_language = TranslationControl.languages.Italian;
-			PlayerData.Instance.SetGlobalString("LANG", "ITALIAN");
-			break;
 		}
 		RedrawLanguageScreen(button_id);
 		CreatureMorpher.Instance.ClearAllHybridPrefabs();
@@ -325,23 +358,19 @@ public class MenuController : MonoBehaviour
 
 	public void PressCommunity()
 	{
-		string text = PlayerPrefs.GetString("age_gate");
-		if (text == "is_child")
-		{
-			Cancel();
-			int num = PlayerPrefs.GetInt("age_gate_min_age");
-			string message = TranslationControl.Instance.TranslateGeneral("You cannot access the Community, since you specified that you are not <b>13 or older</b>!", "Menu").Replace("13", num.ToString());
-			PopupControl.Instance.ShowMessage(message, PopupControl.context.message);
-		}
-		else if (text == "is_adult")
-		{
-			Application.OpenURL("https://www.reddit.com/r/HybridAnimalsGame/");
-		}
+		Application.OpenURL("https://www.reddit.com/r/HybridAnimalsGame/");
 	}
 
 	public void PressMoreGames()
 	{
-		Application.OpenURL(developer_page_url);
+		if (Application.platform == RuntimePlatform.IPhonePlayer)
+		{
+			Application.OpenURL("https://apps.apple.com/us/developer/abstract-software-inc/id1127937061");
+		}
+		else
+		{
+			Application.OpenURL("https://play.google.com/store/apps/dev?id=5467259863721202255");
+		}
 	}
 
 	public void StartDeletingSlot(int index)
@@ -414,29 +443,26 @@ public class MenuController : MonoBehaviour
 
 	public void ClickSettingsSymbol()
 	{
-		if (!TryOpenSubmenu("SETTINGS"))
+		if (TryOpenSubmenu("SETTINGS"))
 		{
-			return;
+			settings_menu.SetActive(true);
+			settings_version.gameObject.SetActive(true);
+			settings_version.text = "<color=#ffffff>Game Version </color>" + Application.version + "\n<color=#ffffff>MP Version</color> " + FriendServerConnector.MP_VERSION + ".x\n<color=#ffffff>T.O.U. Version </color>" + PopupControl.Instance.CurrAcceptedTermVersion();
 		}
-		settings_menu.SetActive(true);
-		string text = "";
-		string path = Path.Combine(Startup.persistentDataPath, "Terms.txt");
-		if (File.Exists(path))
+	}
+
+	public void ClickMoreStuff()
+	{
+		if (TryOpenSubmenu("MORE STUFF"))
 		{
-			string[] array = File.ReadAllLines(path);
-			string text2 = array[0].Replace("Version accepted: ", "");
-			string text3 = array[1].Replace("Date accepted: ", "");
-			text = text3 + " (v." + text2 + ")";
+			more_stuff_menu.SetActive(true);
 		}
-		settings_version.gameObject.SetActive(true);
-		settings_version.text = "<color=#ffffff>Game Version </color>" + Application.version + "\n<color=#ffffff>T&C </color>" + text;
 	}
 
 	public void ClickLanguageSettings()
 	{
 		settings_menu.SetActive(false);
 		language_menu.SetActive(true);
-		settings_version.gameObject.SetActive(false);
 		submenu_header.text = "LANGUAGE";
 		int selected;
 		switch (TranslationControl.Instance.use_language)
@@ -448,18 +474,13 @@ public class MenuController : MonoBehaviour
 			selected = 1;
 			break;
 		case TranslationControl.languages.Indonesian:
+			selected = 3;
+			break;
 		case TranslationControl.languages.Spanish:
+			selected = 4;
+			break;
 		case TranslationControl.languages.Thai:
-		case TranslationControl.languages.Arabic:
-		case TranslationControl.languages.German:
-		case TranslationControl.languages.Japanese:
-		case TranslationControl.languages.Korean:
-		case TranslationControl.languages.Polish:
-		case TranslationControl.languages.Turkish:
-		case TranslationControl.languages.Vietnamese:
-		case TranslationControl.languages.French:
-		case TranslationControl.languages.Italian:
-			selected = (int)TranslationControl.Instance.use_language;
+			selected = 5;
 			break;
 		default:
 			selected = 0;
@@ -489,7 +510,7 @@ public class MenuController : MonoBehaviour
 		if (option != 0)
 		{
 			graphics_level_buttons[option].GetComponent<Image>().color = option_selected;
-			graphics_level_buttons[option].transform.Find("Text").GetComponent<TextMeshProUGUI>().color = text_selected;
+			graphics_level_buttons[option].transform.Find("Text").GetComponent<Text>().color = text_selected;
 		}
 	}
 
@@ -498,33 +519,28 @@ public class MenuController : MonoBehaviour
 		if (option != 0)
 		{
 			graphics_level_buttons[option].GetComponent<Image>().color = option_deselected;
-			graphics_level_buttons[option].transform.Find("Text").GetComponent<TextMeshProUGUI>().color = text_deselected;
+			graphics_level_buttons[option].transform.Find("Text").GetComponent<Text>().color = text_deselected;
 		}
 	}
 
 	private void EnableUpgradeLevelButton(int index)
 	{
 		upgrade_version_buttons[index].GetComponent<Image>().color = option_selected;
-		upgrade_version_buttons[index].transform.Find("Text").GetComponent<TextMeshProUGUI>().color = text_selected;
+		upgrade_version_buttons[index].transform.Find("Text").GetComponent<Text>().color = text_selected;
 	}
 
 	private void DisableUpgradeLevelButton(int index)
 	{
 		upgrade_version_buttons[index].GetComponent<Image>().color = option_deselected;
-		upgrade_version_buttons[index].transform.Find("Text").GetComponent<TextMeshProUGUI>().color = text_deselected;
+		upgrade_version_buttons[index].transform.Find("Text").GetComponent<Text>().color = text_deselected;
 	}
 
 	public void SetGraphicsLevel(int new_graphics_level)
 	{
-		if ((uint)(new_graphics_level - 5) < 2u && GraphicsControl.IsAndroid11OrLower())
-		{
-			PopupControl.Instance.ShowMessage("'High' and 'Very High' graphics are unavailable on this device. Please try a lower setting, or play on a newer device.", PopupControl.context.message);
-			return;
-		}
-		int num = (int)GraphicsControl.Instance.GraphicsLevel_();
+		int num = GraphicsControl.Instance.GraphicsLevel();
 		PlayerPrefs.SetInt("GraphicsLevel", new_graphics_level);
 		RedrawGraphicsScreen();
-		if (num != new_graphics_level)
+		if (num != new_graphics_level && (new_graphics_level <= 2 || (uint)(num - 1) <= 1u))
 		{
 			GraphicsControl.Instance.CapPixels();
 		}
@@ -532,12 +548,7 @@ public class MenuController : MonoBehaviour
 
 	private void RedrawGraphicsScreen()
 	{
-		if (GraphicsControl.IsAndroid11OrLower())
-		{
-			graphics_level_buttons[5].GetComponent<CanvasGroup>().alpha = 0.2f;
-			graphics_level_buttons[6].GetComponent<CanvasGroup>().alpha = 0.2f;
-		}
-		int num = (int)GraphicsControl.Instance.GraphicsLevel_();
+		int num = GraphicsControl.Instance.GraphicsLevel();
 		for (int i = 0; i < graphics_level_buttons.Length; i++)
 		{
 			if (num == i)
@@ -549,32 +560,54 @@ public class MenuController : MonoBehaviour
 				DisableGraphicsLevelButton(i);
 			}
 		}
-		bool flag = (uint)(num - 5) < 2u;
-		string text = "" + ((num == 6) ? "Shadows: <color=#00ff00>Detailed</color>\n" : (((num & -2) == 4) ? "Shadows: <color=#ffbb00>Basic</color>\n" : "Shadows: <color=#ff0000>OFF</color>\n"));
+		string text = "" + ((num > 4) ? "Shadows: <color=#00ff00>Detailed</color>\n" : ((num == 4) ? "Shadows: <color=#ffbb00>Basic</color>\n" : "Shadows: <color=#ff0000>OFF</color>\n"));
 		text = text + "Light effects: " + (GraphicsControl.Instance.ShowLightingEffects() ? "<color=#00ff00>ON</color>" : "<color=#ff0000>OFF</color>") + "\n";
-		text += (((uint)(num - 3) >= 4u) ? "Particles: <color=#ff0000>33%</color>\n" : ((num == 3) ? "Particles: <color=#ffbb00>66%</color>\n" : "Particles: <color=#00ff00>100%</color>\n"));
+		text += ((num > 3) ? "Particles: <color=#00ff00>100%</color>\n" : ((num == 3) ? "Particles: <color=#ffbb00>66%</color>\n" : "Particles: <color=#ff0000>33%</color>\n"));
 		int num2 = (int)(GraphicsControl.Instance.GetResolutionMod() * 100f);
-		if ((uint)(num - 1) < 6u)
-		{
-			string text2 = ((num >= 5) ? "Resolution: <color=#00ff00>" : ((num >= 3) ? "Resolution: <color=#ffbb00>" : "Resolution: <color=#ff0000>"));
-			text = text + text2 + num2 + "%</color>";
-		}
+		text = ((num >= 4) ? (text + "Resolution: <color=#00ff00>" + num2 + "%</color>") : (text + (((num & -2) == 2) ? "Resolution: <color=#ffbb00>" : "Resolution: <color=#ff0000>") + num2 + "%</color>"));
 		graphics_about_text.text = text;
+		string text2;
 		string text3;
-		if (flag)
+		if (num < 5)
 		{
-			text3 = "" + "Animations: <color=#00ff00>Smooth</color>\n";
-			text3 += "Render Dist: <color=#00ff00>Always High</color>\n";
+			if (num < 3)
+			{
+				text2 = "" + "Animations: <color=#ff0000>Choppy</color>\n";
+				text3 = "Render Dist: <color=#ff0000>Always Low</color>\n";
+			}
+			else
+			{
+				text2 = "" + "Animations: <color=#ffbb00>Reduced</color>\n";
+				text3 = ((num != 4) ? "Render Dist: <color=#ff0000>Always Low</color>\n" : "Render Dist: <color=#ffbb00>Varies</color>\n");
+			}
 		}
 		else
 		{
-			text3 = "" + (((uint)(num - 3) > 1u) ? "Animations: <color=#ff0000>Choppy</color>\n" : "Animations: <color=#ffbb00>Reduced</color>\n");
-			text3 += ((num == 4) ? "Render Dist: <color=#ffbb00>Varies</color>\n" : "Render Dist: <color=#ff0000>Always Low</color>\n");
+			text2 = "" + "Animations: <color=#00ff00>Smooth</color>\n";
+			text3 = "Render Dist: <color=#00ff00>Always High</color>\n";
 		}
-		text3 += ((flag || num == 4) ? "Item Render: <color=#00ff00>Fast</color>\n" : ((num == 3) ? "Item Render: <color=#ffbb00>Slow</color>\n" : "Item Render: <color=#ff0000>Slowest</color>\n"));
-		text3 = text3 + "Fog: " + (GraphicsControl.Instance.CanHandleFog() ? "<color=#00ff00>ON</color>" : "<color=#ff0000>OFF</color>") + "\n";
-		graphics_about_text_R.text = text3;
-		ResourceControl.Instance.AssignGraphicsLevelScreenshot("level-" + num, graphics_sample_screenshot);
+		text2 += text3;
+		text2 += ((num > 3) ? "Item Render: <color=#00ff00>Fast</color>\n" : ((num == 3) ? "Item Render: <color=#ffbb00>Slow</color>\n" : "Item Render: <color=#ff0000>Slowest</color>\n"));
+		text2 += "Fog: <color=#ff0000>OFF</color>\n";
+		graphics_about_text_R.text = text2;
+		int num3 = ((num == 6) ? 5 : num);
+		ResourceControl.Instance.AssignGraphicsLevelScreenshot("level-" + num3, graphics_sample_screenshot);
+	}
+
+	private void SetPlayerpPrefDefaults()
+	{
+		if (PlayerPrefs.GetInt("volume_defaults_set") == 0)
+		{
+			PlayerPrefs.SetInt("volume_BGmusic", 6);
+			PlayerPrefs.SetInt("volume_sfx", 6);
+			PlayerPrefs.SetInt("volume_footsteps", 6);
+			PlayerPrefs.SetInt("volume_musicBoxes", 6);
+			PlayerPrefs.SetInt("volume_defaults_set", 1);
+		}
+		if (PlayerPrefs.GetInt("GraphicsLevel") == 0)
+		{
+			PlayerPrefs.SetInt("GraphicsLevel", 4);
+		}
 	}
 
 	private void RedrawAllSfxSliders()
@@ -719,75 +752,63 @@ public class MenuController : MonoBehaviour
 		switch (editing_slot_id)
 		{
 		case 0:
-			PopupControl.Instance.ShowYesNo(message, PopupControl.context.delete_0);
+			PopupControl.Instance.ShowYesNo(message, "Yes", "No", PopupControl.context.delete_0);
 			break;
 		case 1:
-			PopupControl.Instance.ShowYesNo(message, PopupControl.context.delete_1);
+			PopupControl.Instance.ShowYesNo(message, "Yes", "No", PopupControl.context.delete_1);
 			break;
 		case 2:
-			PopupControl.Instance.ShowYesNo(message, PopupControl.context.delete_2);
+			PopupControl.Instance.ShowYesNo(message, "Yes", "No", PopupControl.context.delete_2);
 			break;
 		}
+	}
+
+	public GameObject CreatePlayerCreatureModel(int slot)
+	{
+		short slotShort = PlayerData.Instance.GetSlotShort("n_morphed_creatures", PlayerData.filename_t.general, "default", slot);
+		List<string> list = new List<string>();
+		for (int i = 0; i < slotShort; i++)
+		{
+			list.Add(PlayerData.Instance.GetSlotString("parent" + i, PlayerData.filename_t.general, "default", slot));
+		}
+		GameObject hybridLite = CreatureMorpher.Instance.GetHybridLite(list);
+		LiteModel component = hybridLite.GetComponent<LiteModel>();
+		component.animation_choppiness = GraphicsControl.Instance.SpecialAnimationChoppiness();
+		return hybridLite;
 	}
 
 	public void DrawSlot(int index, bool active)
 	{
 		sp_slots[index].SetActive(true);
-		sp_slot_draw_versions[index]++;
 		if (active)
 		{
-			if (sp_creatures[index] != null)
-			{
-				UnityEngine.Object.Destroy(sp_creatures[index]);
-			}
-			int slotShort = PlayerData.Instance.GetSlotShort("n_morphed_creatures", PlayerData.filename_t.general, "default", index);
-			List<string> list = new List<string>();
-			for (int i = 0; i < slotShort; i++)
-			{
-				list.Add(PlayerData.Instance.GetSlotString("parent" + i, PlayerData.filename_t.general, "default", index));
-			}
-			GameObject gameObject = CreatureMorpher.Instance.GetHybridLite_(list, LiteModel.context.menu_save_slots, false, true);
+			GameObject gameObject = CreatePlayerCreatureModel(index);
 			gameObject.transform.SetParent(sp_slots[index].transform.Find("creature-point").transform);
 			gameObject.transform.localScale = Vector3.one;
-			CreatureMorpherUtils.Instance.SetLocalHeight(gameObject, Vector3.zero);
+			gameObject.transform.localPosition = Vector3.zero;
 			gameObject.transform.localRotation = Quaternion.identity;
 			sp_creatures[index] = gameObject;
-			LiteModel component = gameObject.GetComponent<LiteModel>();
-			if (sp_loading_spinners[index] != null)
-			{
-				sp_loading_spinners[index].SetActive(true);
-			}
-			Transform transform = sp_slots[index].transform.Find("shadow");
-			if (transform != null)
-			{
-				transform.gameObject.SetActive(false);
-			}
-			StartCoroutine(WaitForSlotCreatureReady(index, sp_slot_draw_versions[index], component));
-			component.StartAnimation(0);
-			CreatureMorpherUtils.Instance.CreateMutantParticle(component);
+			gameObject.GetComponent<LiteModel>().StartAnimation(0);
+			CreatureMorpher.Instance.CreateMutantParticle(gameObject.GetComponent<LiteModel>());
 			sp_slots[index].GetComponent<Image>().color = slot_active;
-			sp_slots[index].transform.Find("slot num").gameObject.GetComponent<TextMeshProUGUI>().color = slot_header_active;
+			sp_slots[index].transform.Find("slot num").gameObject.GetComponent<Text>().color = slot_header_active;
 			sp_slots[index].transform.Find("text_newgame").gameObject.SetActive(false);
 			sp_slots[index].transform.Find("edit").gameObject.SetActive(true);
 			sp_slots[index].transform.Find("text_creaturename").gameObject.SetActive(true);
-			sp_slots[index].transform.Find("text_creaturename").GetComponent<TextMeshProUGUI>().text = CorrectedString(PlayerData.Instance.GetSlotString("creatureName", PlayerData.filename_t.general, "default", index));
+			sp_slots[index].transform.Find("text_creaturename").GetComponent<Text>().text = CorrectedString(PlayerData.Instance.GetSlotString("creatureName", PlayerData.filename_t.general, "default", index));
 			sp_slots[index].transform.Find("text_creatureLvl").gameObject.SetActive(true);
 			int num = Mathf.Max(0, PlayerData.Instance.GetSlotLong("new_playerLevel", PlayerData.filename_t.general, "default", index));
-			sp_slots[index].transform.Find("text_creatureLvl").GetComponent<TextMeshProUGUI>().text = "Level " + num;
+			sp_slots[index].transform.Find("text_creatureLvl").GetComponent<Text>().text = "Level " + num;
+			sp_slots[index].transform.Find("shadow").gameObject.SetActive(true);
 		}
 		else
 		{
 			if (sp_creatures[index] != null)
 			{
 				UnityEngine.Object.Destroy(sp_creatures[index]);
-				sp_creatures[index] = null;
-			}
-			if (sp_loading_spinners[index] != null)
-			{
-				sp_loading_spinners[index].SetActive(false);
 			}
 			sp_slots[index].GetComponent<Image>().color = slot_inactive;
-			sp_slots[index].transform.Find("slot num").gameObject.GetComponent<TextMeshProUGUI>().color = slot_header_inactive;
+			sp_slots[index].transform.Find("slot num").gameObject.GetComponent<Text>().color = slot_header_inactive;
 			sp_slots[index].transform.Find("text_newgame").gameObject.SetActive(true);
 			sp_slots[index].transform.Find("text_creaturename").gameObject.SetActive(false);
 			sp_slots[index].transform.Find("text_creatureLvl").gameObject.SetActive(false);
@@ -817,19 +838,7 @@ public class MenuController : MonoBehaviour
 
 	public void PressBack()
 	{
-		if (BackupControl.Instance != null && BackupControl.Instance.noButtonMessageLock)
-		{
-			return;
-		}
-		if (BackupControl.Instance != null && BackupControl.Instance.TryHandleMenuBack())
-		{
-			return;
-		}
 		AudioControl.Instance.PlayGenericClick();
-		if (BackupControl.Instance != null && BackupControl.Instance.HasActiveOperation())
-		{
-			BackupControl.Instance.CancelCurrentOperation();
-		}
 		Cancel();
 	}
 
@@ -840,14 +849,10 @@ public class MenuController : MonoBehaviour
 		generic_menu_elements.SetActive(false);
 		settings_menu.SetActive(false);
 		audio_settings_menu.SetActive(false);
-		input_settings_menu.SetActive(false);
 		graphics_settings_menu.SetActive(false);
 		settings_version.gameObject.SetActive(false);
 		language_menu.SetActive(false);
 		more_stuff_menu.SetActive(false);
-		settings_debug.SetActive(false);
-		backup_menu.SetActive(false);
-		backup_menu_save_or_load.SetActive(false);
 		editing_slot_id = -1;
 		edit_slot_popup.SetActive(false);
 		CloseSinglePlayerMenu();
@@ -887,8 +892,18 @@ public class MenuController : MonoBehaviour
 
 	private void CreateNarwhal()
 	{
-		int request_id = ++narwhal_setup_request_id;
-		string parent = ((GlobalInitializer.curr_n_sessions == 0) ? "narwhal" : menu_creatures[UnityEngine.Random.Range(0, menu_creatures.Length)]);
+		if (CreatureMorpher.Instance.session_animal == "")
+		{
+			if (PlayerData.Instance.GetGlobalShort("first_session") == 0)
+			{
+				CreatureMorpher.Instance.session_animal = "narwhal";
+				PlayerData.Instance.SetGlobalShort("first_session", 1);
+			}
+			else
+			{
+				CreatureMorpher.Instance.session_animal = menu_creatures[UnityEngine.Random.Range(0, menu_creatures.Length)];
+			}
+		}
 		narwhal_parent = new GameObject("Narwhal");
 		narwhal_parent.AddComponent<Rigidbody>();
 		narwhal_parent.GetComponent<Rigidbody>().useGravity = false;
@@ -898,57 +913,39 @@ public class MenuController : MonoBehaviour
 		narwhal_parent.transform.position = Vector3.zero;
 		narwhal_parent.transform.localScale = Vector3.one * 2.4f;
 		narwhal_parent.transform.localRotation = Quaternion.Euler(5f, 160f, 0f);
-		GameObject hybridLite = CreatureMorpher.Instance.GetHybridLite_(parent, LiteModel.context.menu_narwhal, true, true);
+		GameObject hybridLite = CreatureMorpher.Instance.GetHybridLite(CreatureMorpher.Instance.session_animal);
 		LiteModel component = hybridLite.GetComponent<LiteModel>();
 		hybridLite.transform.SetParent(narwhal_parent.transform);
-		hybridLite.transform.localPosition = Vector3.zero;
+		hybridLite.transform.localPosition = Vector3.down * component.original.height;
 		hybridLite.transform.localRotation = Quaternion.identity;
 		hybridLite.transform.localScale = Vector3.one;
-		StartCoroutine(AttachPukeWhenNarwhalReady(hybridLite, component, request_id));
+		component.hat = puke;
+		puke.transform.SetParent(hybridLite.transform);
+		puke.transform.localScale = component.limbs_[component.head_limb_index].visual_transform_localScale;
 	}
 
 	private void Update()
 	{
-		if (GamepadInput.Instance != null && GamepadInput.Instance.GetKeyDown(KeyCode.O))
-		{
-			PopupControl.Instance.ShowMessage("Yeet", PopupControl.context.message);
-		}
-		// Changed to stop a NullReferenceException each frame until GlobalInitializer assigns GamepadInput.Instance (about
-		// half a second). The shipped game has no check here and throws too; the commented-out line below is how it looks there.
-		// if (!in_sumenu)
-		if (!in_sumenu && GamepadInput.Instance != null)
+		if (!in_sumenu)
 		{
 			Vector3 mousePosition = GamepadInput.Instance.GetMousePosition();
-			if (GamepadInput.Instance.GetLMBDown())
+			if (GamepadInput.Instance.GetMouseButtonDown())
 			{
 				currentMouseX = mousePosition.x;
 				currentMouseY = mousePosition.y;
 			}
-			if (GamepadInput.Instance.GetLMB())
+			if (GamepadInput.Instance.GetMouseButton())
 			{
 				float num = currentMouseX;
 				float num2 = currentMouseY;
 				currentMouseX = mousePosition.x;
 				currentMouseY = mousePosition.y;
-				if (narwhal_parent != null)
-				{
-					Rigidbody component = narwhal_parent.GetComponent<Rigidbody>();
-					if (component != null)
-					{
-						float num3 = mousePosition.y - num2;
-						component.angularVelocity += Vector3.right * num3 * 0.2f;
-						float num4 = mousePosition.x - num;
-						component.angularVelocity += Vector3.down * num4 * 0.2f;
-					}
-					else
-					{
-						Debug.Log("Caught error: narwhal_parent.Rigidbody == null");
-					}
-				}
-				else
-				{
-					Debug.Log("Caught error: narwhal_parent == null");
-				}
+				float num3 = mousePosition.y - num2;
+				Rigidbody component = narwhal_parent.GetComponent<Rigidbody>();
+				component.angularVelocity += Vector3.right * num3 * 0.2f;
+				float num4 = mousePosition.x - num;
+				Rigidbody component2 = narwhal_parent.GetComponent<Rigidbody>();
+				component2.angularVelocity += Vector3.down * num4 * 0.2f;
 			}
 		}
 		switch (DIALOG_STATE)
@@ -1072,354 +1069,9 @@ public class MenuController : MonoBehaviour
 	{
 		puke.SetActive(true);
 		yield return new WaitForSeconds(4.5f);
-		ParticleSystem.EmissionModule emission = puke.transform.Find("particles").GetComponent<ParticleSystem>().emission;
+		ParticleSystem.EmissionModule emission = puke.GetComponent<ParticleSystem>().emission;
 		emission.enabled = false;
 		yield return new WaitForSeconds(3f);
 		puke.SetActive(false);
-	}
-
-
-	public Image menu_title;
-
-
-	public Animation play_button;
-
-
-	public Animation community_button;
-
-
-	public static int curr_sub_text_expression;
-
-
-	public TextMeshProUGUI sub_title_expression;
-
-
-	public GameObject input_settings_menu;
-
-
-	public GameObject settings_debug;
-
-
-	public GameObject backup_menu;
-
-
-	public GameObject backup_menu_save_or_load;
-
-
-	private GameObject[] sp_loading_spinners;
-
-
-	private int[] sp_slot_draw_versions;
-
-
-	public GameObject[] inputSlider_thirdPersonSensitivity;
-
-
-	public GameObject age_gate_window;
-
-
-	private int narwhal_setup_request_id;
-
-
-	public static string developer_page_url => (Application.platform == RuntimePlatform.IPhonePlayer) ? "https://apps.apple.com/us/developer/abstract-software-inc/id1127937061" : "https://play.google.com/store/apps/dev?id=5467259863721202255";
-
-
-	public void Init()
-	{
-		GameServicesControl.GetOrCreate().Init();
-		if (CreatureMorpherUtils.Instance.all_creature_names.Count == 0)
-		{
-			CreatureMorpherUtils.Instance.LoadCreatureList();
-		}
-		CreateNarwhal();
-		arrow_default_pos = edit_slot_popup_arrow.transform.localPosition;
-		sp_creatures = new GameObject[3];
-		sp_loading_spinners = new GameObject[3];
-		sp_slot_draw_versions = new int[3];
-		for (int i = 0; i < 3; i++)
-		{
-			sp_loading_spinners[i] = sp_slots[i].transform.Find("loading-spinner").gameObject;
-		}
-		slot_header_inactive = sp_slots[0].transform.Find("slot num").gameObject.GetComponent<TextMeshProUGUI>().color;
-		slot_inactive = sp_slots[0].GetComponent<Image>().color;
-		PopupControl.Instance.black_background.GetComponent<Canvas>().worldCamera = Camera.main;
-		if (!GraphicsControl.Instance.initial_pixel_cap)
-		{
-			GraphicsControl.Instance.DelayedInitialCap();
-			GraphicsControl.Instance.initial_pixel_cap = true;
-		}
-		if (on_press_back_to_menu)
-		{
-			PopupControl.Instance.HideAll();
-			AudioControl.Instance.PlayMenuMusic();
-			on_press_back_to_menu = false;
-			GraphicsControl.Instance.TryDisableFog();
-		}
-		AudioControl.Instance.footstep_vol = (float)PlayerPrefs.GetInt("volume_footsteps") / 6f;
-		AudioControl.Instance.general_sfx_volume = (float)PlayerPrefs.GetInt("volume_sfx") / 6f;
-		AudioControl.Instance.SetMusicPitch(1f);
-		AudioControl.Instance.EndBattleMusic();
-		PopupControl.Instance.error_log = "";
-		ConsoleControl.Instance.show_errors = PlayerPrefs.GetInt("show_errors") == 1;
-		OnShowErrorsChanged();
-		if (!PopupControl.Instance.TryShowTermsAndConditionsOnStartup())
-		{
-			TryShowPopupUpdateGame();
-		}
-		if (AdvertControl.Instance.Sdk_initialized)
-		{
-			age_gate_window.SetActive(false);
-		}
-		Instance.TranslateMenuElements();
-		ArrangeMainButtons();
-	}
-
-
-	public void PressDebugMode()
-	{
-		AudioControl.Instance.PlayGenericClick();
-		if (PlayerPrefs.GetInt("debug_enabled") == 1)
-		{
-			settings_menu.SetActive(false);
-			settings_debug.SetActive(true);
-			settings_version.gameObject.SetActive(false);
-			submenu_header.text = "DEBUG MODE";
-		}
-		else
-		{
-			PopupControl.Instance.checking_for_eighteen_clicks = true;
-			PopupControl.Instance.ShowMessage("<link=\"EighteenClicks\">Error</link>\n\nDebug Mode is not available", PopupControl.context.check_18_clicks);
-		}
-	}
-
-
-	public void PressMaxMediationDebugger()
-	{
-		AdvertsMax.Instance.ShowMediationDebugger();
-	}
-
-
-	public void PressMaxTestAd()
-	{
-		AdvertsMax.Instance.TryShowInterstitial();
-	}
-
-
-	public void PressUnityTestAd()
-	{
-	}
-
-
-	public void PressReviewScreen()
-	{
-		PopupControl.Instance.ShowMessage("Review screen must be launched during gameplay, with 'review' or 'rate' command", PopupControl.context.message);
-	}
-
-
-	private bool TryShowPopupUpdateGame()
-	{
-		string s = PlayerPrefs.GetString("must_update_by");
-		string a = PlayerPrefs.GetString("last_updated_version");
-		if (!string.IsNullOrWhiteSpace(s) && !(a != Application.version))
-		{
-			DateTime must_update_by;
-			if (!DateTime.TryParseExact(s, "o", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out must_update_by))
-			{
-				return false;
-			}
-			if (!(DateTime.UtcNow > must_update_by))
-			{
-				return false;
-			}
-			ShowUpdatePopup();
-			NoteMustUpdateBy(DateTime.UtcNow.AddDays(84.0));
-			return true;
-		}
-		NoteMustUpdateBy(DateTime.UtcNow.AddDays(84.0));
-		return false;
-	}
-
-
-	public void ArrangeMainButtons()
-	{
-		int curr_n_sessions = GlobalInitializer.curr_n_sessions;
-		play_button.gameObject.SetActive(true);
-		if (curr_n_sessions < 1)
-		{
-			play_button.transform.localPosition = new Vector3(0f, 24.5f, 0f);
-			play_button.Play();
-			community_button.gameObject.SetActive(false);
-		}
-		else
-		{
-			play_button.transform.localPosition = new Vector3(-110f, 24.5f, 0f);
-			play_button.Play();
-			community_button.gameObject.SetActive(true);
-			community_button.transform.localPosition = new Vector3(110f, 24.5f, 0f);
-			community_button.Play();
-		}
-	}
-
-
-	public void PressManagePrivacy()
-	{
-		AdvertsMax.Instance.RelaunchPrivacyWindow();
-	}
-
-
-	public void PressMoreStuff()
-	{
-		if (TryOpenSubmenu("MORE STUFF"))
-		{
-			more_stuff_menu.SetActive(true);
-		}
-	}
-
-
-	public void PressYoutube()
-	{
-		if (GlobalInitializer.OldEnoughForSocials())
-		{
-			GlobalInitializer.TryGotoYoutubeChannel();
-			return;
-		}
-		Cancel();
-		GlobalInitializer.ShowSocialsAgeDeny();
-	}
-
-
-	public void PressTikTok()
-	{
-		if (GlobalInitializer.OldEnoughForSocials())
-		{
-			GlobalInitializer.TryGotoTikTokChannel();
-			return;
-		}
-		Cancel();
-		GlobalInitializer.ShowSocialsAgeDeny();
-	}
-
-
-	public static void GotoDeveloperPage()
-	{
-		Application.OpenURL(developer_page_url);
-	}
-
-
-	public void PressBackupOrTransfer()
-	{
-		settings_menu.SetActive(false);
-		backup_menu.SetActive(true);
-		settings_version.gameObject.SetActive(false);
-		submenu_header.text = TranslationControl.Instance.TranslateGeneral("Back Up / Transfer", "Menu").ToUpper();
-	}
-
-
-	public void PressSaveToCloud()
-	{
-		backup_menu.SetActive(false);
-		backup_menu_save_or_load.SetActive(true);
-		submenu_header.text = TranslationControl.Instance.TranslateGeneral("Upload Saves To Cloud", "Menu").ToUpper();
-		BackupControl orCreate = BackupControl.GetOrCreate();
-		if (orCreate != null)
-		{
-			orCreate.PressSaveToCloud();
-		}
-	}
-
-
-	public void PressLoadFromCloud()
-	{
-		backup_menu.SetActive(false);
-		backup_menu_save_or_load.SetActive(true);
-		submenu_header.text = TranslationControl.Instance.TranslateGeneral("Download Saves From Cloud", "Menu").ToUpper();
-		BackupControl orCreate = BackupControl.GetOrCreate();
-		if (orCreate != null)
-		{
-			orCreate.PressLoadFromCloud();
-		}
-	}
-
-
-	public void ClickInputSettings()
-	{
-		settings_menu.SetActive(false);
-		input_settings_menu.SetActive(true);
-		settings_version.gameObject.SetActive(false);
-		submenu_header.text = "INPUT SETTINGS";
-		RedrawAllInputSliders();
-	}
-
-
-	private void RedrawAllInputSliders()
-	{
-		RedrawInputSlider(inputSlider_thirdPersonSensitivity, PlayerPrefs.GetInt("third_person_input_sensitivity"));
-	}
-
-
-	private void RedrawInputSlider(GameObject[] sliders, int level)
-	{
-		for (int i = 1; i < sliders.Length; i++)
-		{
-			Image component = sliders[i].GetComponent<Image>();
-			if (level < i)
-			{
-				component.color = option_deselected;
-			}
-			else
-			{
-				component.color = option_selected;
-			}
-		}
-	}
-
-
-	public void Set3rdPersonInputSensitivityLevel(int level)
-	{
-		PlayerPrefs.SetInt("third_person_input_sensitivity", level);
-		RedrawInputSlider(inputSlider_thirdPersonSensitivity, level);
-		GamepadInput.Instance.OnSensitivityChanged();
-	}
-
-
-	private IEnumerator WaitForSlotCreatureReady(int index, int draw_version, LiteModel model)
-	{
-		while (model != null && !model.visuals_ready)
-		{
-			yield return null;
-		}
-		if (index < 0 || index >= sp_slots.Length || sp_slot_draw_versions[index] != draw_version || sp_creatures[index] == null || model == null || sp_creatures[index] != model.gameObject)
-		{
-			yield break;
-		}
-		if (sp_loading_spinners[index] != null)
-		{
-			sp_loading_spinners[index].SetActive(false);
-		}
-		Transform transform = sp_slots[index].transform.Find("shadow");
-		if (transform != null)
-		{
-			transform.gameObject.SetActive(true);
-		}
-	}
-
-
-	private IEnumerator AttachPukeWhenNarwhalReady(GameObject narwhal, LiteModel narwhal_model, int request_id)
-	{
-		while (narwhal_model != null && !narwhal_model.visuals_ready)
-		{
-			yield return null;
-		}
-		if (request_id != narwhal_setup_request_id || narwhal == null || narwhal_model == null)
-		{
-			yield break;
-		}
-		int head_limb_index = narwhal_model.head_limb_index;
-		if (head_limb_index >= 0 && head_limb_index < narwhal_model.limbs_.Length)
-		{
-			narwhal_model.hat = puke;
-			puke.transform.SetParent(narwhal.transform);
-			puke.transform.localScale = narwhal_model.limbs_[narwhal_model.head_limb_index].visual_transform_localScale;
-		}
 	}
 }

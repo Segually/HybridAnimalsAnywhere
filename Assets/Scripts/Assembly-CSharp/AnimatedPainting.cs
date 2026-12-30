@@ -20,13 +20,13 @@ public class AnimatedPainting : MonoBehaviour
 	public void AssignTexture1(Texture2D tex1_)
 	{
 		tex1 = tex1_;
-		MaterialSetUtil.SetMaterialMainTexture(frame_1_mesh, tex1, "painting");
+		frame_1_mesh.material.mainTexture = tex1;
 	}
 
 	public void AssignTexture2(Texture2D tex2_)
 	{
 		tex2 = tex2_;
-		MaterialSetUtil.SetMaterialMainTexture(frame_2_mesh, tex2, "painting");
+		frame_2_mesh.material.mainTexture = tex2;
 	}
 
 	private void OnDestroy()

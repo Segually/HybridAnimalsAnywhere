@@ -14,32 +14,26 @@ public class PerkAnimation : MonoBehaviour
 
 	public Vector3 original_localScale;
 
+	public string EffectOnTarget;
+
 	public bool EffectOnTargetRangeCheck;
+
+	public string EffectOnTarget2;
 
 	public bool EffectOnTarget2RangeCheck;
 
+	public string EffectOnSelf;
+
+	public string EffectOnSelf2;
+
 	public void TriggerEffectOnTarget()
 	{
-		if (EffectsOnTarget != null)
-		{
-			string[] array = EffectsOnTarget;
-			foreach (string str in array)
-			{
-				TriggerEffectOnTargetGeneric(str, EffectOnTargetRangeCheck);
-			}
-		}
+		TriggerEffectOnTargetGeneric(EffectOnTarget, EffectOnTargetRangeCheck);
 	}
 
 	public void TriggerEffectOnTarget2()
 	{
-		if (EffectsOnTarget2 != null)
-		{
-			string[] array = EffectsOnTarget2;
-			foreach (string str in array)
-			{
-				TriggerEffectOnTargetGeneric(str, EffectOnTarget2RangeCheck);
-			}
-		}
+		TriggerEffectOnTargetGeneric(EffectOnTarget2, EffectOnTarget2RangeCheck);
 	}
 
 	private void TriggerEffectOnTargetGeneric(string str, bool range_check)
@@ -62,26 +56,12 @@ public class PerkAnimation : MonoBehaviour
 
 	public void TriggerEffectOnSelf()
 	{
-		if (EffectsOnSelf != null)
-		{
-			string[] array = EffectsOnSelf;
-			foreach (string str in array)
-			{
-				TriggerEffectOnSelfGeneric(str);
-			}
-		}
+		TriggerEffectOnSelfGeneric(EffectOnSelf);
 	}
 
 	public void TriggerEffectOnSelf2()
 	{
-		if (EffectsOnSelf2 != null)
-		{
-			string[] array = EffectsOnSelf2;
-			foreach (string str in array)
-			{
-				TriggerEffectOnSelfGeneric(str);
-			}
-		}
+		TriggerEffectOnSelfGeneric(EffectOnSelf2);
 	}
 
 	private void TriggerEffectOnSelfGeneric(string str)
@@ -110,16 +90,4 @@ public class PerkAnimation : MonoBehaviour
 			currently_animating.GetComponent<PerkReceiver>().PerkAnimationComplete();
 		}
 	}
-
-
-	public string[] EffectsOnTarget;
-
-
-	public string[] EffectsOnTarget2;
-
-
-	public string[] EffectsOnSelf;
-
-
-	public string[] EffectsOnSelf2;
 }

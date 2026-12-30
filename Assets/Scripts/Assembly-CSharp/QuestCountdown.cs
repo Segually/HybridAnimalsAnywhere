@@ -2,7 +2,6 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
-using TMPro;
 
 public class QuestCountdown : MonoBehaviour
 {
@@ -16,9 +15,9 @@ public class QuestCountdown : MonoBehaviour
 
 	public AudioClip time_up;
 
-	public TextMeshProUGUI countdown_text;
+	public Text countdown_text;
 
-	public TextMeshProUGUI timer_text;
+	public Text timer_text;
 
 	public CanvasGroup game_elements;
 
@@ -27,7 +26,7 @@ public class QuestCountdown : MonoBehaviour
 	public void IncreaseKills()
 	{
 		curr_kills++;
-		WindowPrefabsControl.Instance.GetText("QUEST KILL COUNT", "Kill Count").text = curr_kills.ToString() ?? "";
+		WindowPrefabsControl.Instance.GetTextLegacy("QUEST KILL COUNT", "Kill Count").text = curr_kills.ToString() ?? "";
 		WindowPrefabsControl.Instance.GetScreen("QUEST KILL COUNT").GetComponent<Animation>().Stop();
 		WindowPrefabsControl.Instance.GetScreen("QUEST KILL COUNT").GetComponent<Animation>().Play();
 	}

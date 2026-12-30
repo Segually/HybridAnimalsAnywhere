@@ -3,8 +3,8 @@ using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
-using System.Globalization;
 
 public class BreedControl : MonoBehaviour, OrderedStart
 {
@@ -39,6 +39,26 @@ public class BreedControl : MonoBehaviour, OrderedStart
 	}
 
 	public static BreedControl Instance;
+
+	private bool RANDOM_MOB_CYCLE;
+
+	private string random_cycle_force_father = "hummingbird";
+
+	private bool random_cycle_force_premium_mother;
+
+	private bool SHOOTING_TRAILER;
+
+	private float trailer_animation_speed = -1f;
+
+	private string trailer_animal_1 = "";
+
+	private string trailer_animal_2 = "";
+
+	private string trailer_forced_result = "";
+
+	private string trailer_overwrite_name = "";
+
+	private string trailer_pre_animal = "";
 
 	public Transform campos_fathr_16_by_9;
 
@@ -102,7 +122,7 @@ public class BreedControl : MonoBehaviour, OrderedStart
 
 	private float buttons_velocity;
 
-	public TextMeshProUGUI select_Father_text;
+	public Text select_Father_text;
 
 	public Color col_select_father_Text;
 
@@ -130,7 +150,7 @@ public class BreedControl : MonoBehaviour, OrderedStart
 
 	public GameObject result;
 
-	public TextMeshProUGUI animal_selected_name;
+	public Text animal_selected_name;
 
 	public TextMeshProUGUI animal_one_name_;
 
@@ -158,11 +178,11 @@ public class BreedControl : MonoBehaviour, OrderedStart
 
 	private bool can_interact_with_buttons;
 
-	public TextMeshProUGUI text_result_name;
+	public Text text_result_name;
 
 	public GameObject text_THE;
 
-	public TextMeshProUGUI text_perk;
+	public Text text_perk;
 
 	public Image img_perk;
 
@@ -222,15 +242,15 @@ public class BreedControl : MonoBehaviour, OrderedStart
 
 	public bool paid_companion;
 
-	public TextMeshProUGUI accept_Text;
+	private TouchScreenKeyboard keyboard;
 
-	private int selected_parent_name_request_id;
-
-	private IEnumerator dealyed_adjust_mini_the;
+	public Text accept_Text;
 
 	private int redraw_buttons_timer;
 
 	private int n_buttons;
+
+	public Font translated_font;
 
 	private IEnumerator blobble;
 
@@ -242,7 +262,14 @@ public class BreedControl : MonoBehaviour, OrderedStart
 	public void Start_1()
 	{
 		CreateCameraPoints();
+		if (!Application.isEditor)
+		{
+			RANDOM_MOB_CYCLE = false;
+			SHOOTING_TRAILER = false;
+		}
 		PopupControl.Instance.HideAll();
+		short globalShort = PlayerData.Instance.GetGlobalShort("dev_mode");
+		GameplayGUIControl.Instance.curr_GUI = ((globalShort == 1) ? GameplayGUIControl.GUI_layout_t.dev_interface : GameplayGUIControl.GUI_layout_t.standard_gameplay);
 		if (!MapEditorControl.Instance.editing_map)
 		{
 			short slotShort = PlayerData.Instance.GetSlotShort("PLAYER_ALIVE", PlayerData.filename_t.general);
@@ -250,7 +277,7 @@ public class BreedControl : MonoBehaviour, OrderedStart
 			{
 			case 2:
 				SkipBreedScreen(true, GameController.Instance.GetSavedPlayerZoneOnSlot(), GameController.Instance.GetSavedPlayerPositionOnSlot(), null, false);
-				CameraAnglesControl.Instance.SnapCam(0.65f);
+				GameController.Instance.SnapCam(0.65f);
 				GameController.Instance.sound_death();
 				GameController.Instance.ShowDeathScreen("new death anm 2");
 				WindowPrefabsControl.Instance.CreateScreen("You Died - bottom left", WindowPrefabsControl.build_into_t.GAME_CTR);
@@ -258,19 +285,21 @@ public class BreedControl : MonoBehaviour, OrderedStart
 			case 0:
 				if (PlayerData.Instance.GetGlobalShort("dev_mode") == 1)
 				{
-					string randomCreature = CreatureMorpherUtils.Instance.GetRandomCreature();
-					string randomCreature2 = CreatureMorpherUtils.Instance.GetRandomCreature();
-					BreedComplete(randomCreature, randomCreature2, "DEV MODE");
-					CameraAnglesControl.Instance.SnapCam(0.65f);
+					string randomCreature = CreatureMorpher.Instance.GetRandomCreature();
+					string randomCreature2 = CreatureMorpher.Instance.GetRandomCreature();
+					List<string> parents = new List<string> { randomCreature, randomCreature2 };
+					BreedComplete(randomCreature, randomCreature2, "DEV MODE", CreatureMorpher.Instance.GetHybridLite(parents));
+					GameController.Instance.SnapCam(0.65f);
 					PlayBreedWhoosh();
 				}
 				else
 				{
-					GraphicsControl.Instance.SetShadowsOnBreeder();
+					QualitySettings.shadows = ShadowQuality.HardOnly;
+					QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
 					SetUpBreeder();
 					GameController.Instance.SetBackground_Breeder();
 					GameController.Instance.SetLightAngleToDadAnimal();
-					CameraAnglesControl.Instance.PreloadChunksBeforeGameBegin();
+					PreloadChunks();
 				}
 				break;
 			default:
@@ -287,27 +316,50 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		}
 		spawn_mutant = new FakeTransform();
 		accept_Text.text = TranslationControl.Instance.TranslateGeneral("ACCEPT", "GUI");
+		if (SHOOTING_TRAILER && trailer_pre_animal != "")
+		{
+			CreateParent(ref father, spawn_father.transform.position, spawn_father.transform.rotation, trailer_pre_animal);
+		}
 		prev_mouse = GamepadInput.Instance.GetMousePosition();
 		can_interact_with_buttons = true;
+	}
+
+	public void PreloadChunks()
+	{
+		ChunkControl instance = ChunkControl.Instance;
+		instance.player_chunk_X = -1;
+		instance.player_chunk_Z = 0;
+		instance.UpdateTerrain(false);
 	}
 
 	public void TransitionBackToBreeder(breeder_transition transition)
 	{
 		GameController.Instance.enabled = false;
 		GameplayGUIControl.Instance.HideGameplayGui();
-		GraphicsControl.Instance.SetShadowsOnBreeder();
+		QualitySettings.shadows = ShadowQuality.HardOnly;
+		QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
 		switch (transition)
 		{
 		case breeder_transition.on_death:
+		{
 			initial_pick_animal = true;
 			breeder_fine_details.SetActive(true);
 			SetUpBreeder(state.select_father);
 			GameController.Instance.SetBackground_Breeder();
-			CameraAnglesControl.Instance.PreloadChunksBeforeGameBegin();
+			PreloadChunks();
 			GameController.Instance.breeder_floor_plane.SetActive(true);
 			GameController.Instance.breeder_floor_plane.transform.position = Vector3.zero;
-			ZoneDataControl.Instance.ColorizePlane(new Color(1f, 1f, 1f, 1f));
+			Texture2D texture2D = new Texture2D(2, 2);
+			Color[] array = new Color[4];
+			for (int i = 0; i < 4; i++)
+			{
+				array[i] = new Color(1f, 1f, 1f, 1f);
+			}
+			texture2D.SetPixels(0, 0, 2, 2, array);
+			texture2D.Apply();
+			GameController.Instance.breeder_floor_plane.GetComponent<Renderer>().material.mainTexture = texture2D;
 			break;
+		}
 		case breeder_transition.on_companion:
 			cam_lerp = true;
 			cam_lerp_speed = 5f;
@@ -334,63 +386,63 @@ public class BreedControl : MonoBehaviour, OrderedStart
 	private void SetUpBreeder(state state_t = state.select_father)
 	{
 		creatures_created = new List<string>();
-		CreateButtons(CreatureMorpherUtils.Instance.default_creature_names, false);
+		CreateButtons(CreatureMorpher.Instance.default_creature_names, false);
 		bool isEditor = Application.isEditor;
 		if (PlayerData.Instance.GetGlobalShort("creature_pack_1") == 1 || isEditor)
 		{
-			CreateButtons(CreatureMorpherUtils.Instance.GetPackCreatures("Animal Pack (Mix 2)"), true);
+			CreateButtons(GetPackCreatures("Animal Pack (Mix 2)"), true);
 		}
 		if (PlayerData.Instance.GetGlobalShort("creature_pack_2") == 1 || isEditor)
 		{
-			CreateButtons(CreatureMorpherUtils.Instance.GetPackCreatures("Animal Pack (Mix 3)"), true);
+			CreateButtons(GetPackCreatures("Animal Pack (Mix 3)"), true);
 		}
 		if (PlayerData.Instance.GetGlobalShort("creature_pack_3") == 1 || isEditor)
 		{
-			CreateButtons(CreatureMorpherUtils.Instance.GetPackCreatures("Animal Pack (Food 3)"), true);
+			CreateButtons(GetPackCreatures("Animal Pack (Food 3)"), true);
 		}
 		if (PlayerData.Instance.GetGlobalShort("creature_pack_4") == 1 || isEditor)
 		{
-			CreateButtons(CreatureMorpherUtils.Instance.GetPackCreatures("Animal Pack (Food 1)"), true);
+			CreateButtons(GetPackCreatures("Animal Pack (Food 1)"), true);
 		}
 		if (PlayerData.Instance.GetGlobalShort("creature_pack_5") == 1 || isEditor)
 		{
-			CreateButtons(CreatureMorpherUtils.Instance.GetPackCreatures("Animal Pack (Vehicles)"), true);
+			CreateButtons(GetPackCreatures("Animal Pack (Vehicles)"), true);
 		}
 		if (PlayerData.Instance.GetGlobalShort("creature_pack_6") == 1 || isEditor)
 		{
-			CreateButtons(CreatureMorpherUtils.Instance.GetPackCreatures("Animal Pack (Food 2)"), true);
+			CreateButtons(GetPackCreatures("Animal Pack (Food 2)"), true);
 		}
 		if (PlayerData.Instance.GetGlobalShort("creature_pack_7") == 1 || isEditor)
 		{
-			CreateButtons(CreatureMorpherUtils.Instance.GetPackCreatures("Animal Pack (Mix 1)"), true);
+			CreateButtons(GetPackCreatures("Animal Pack (Mix 1)"), true);
 		}
 		if (PlayerData.Instance.GetGlobalShort("creature_pack_11") == 1 || isEditor)
 		{
-			CreateButtons(CreatureMorpherUtils.Instance.GetPackCreatures("Animal Pack (Cute 1)"), true);
+			CreateButtons(GetPackCreatures("Animal Pack (Cute 1)"), true);
 		}
 		if (PlayerData.Instance.GetGlobalShort("creature_pack_10") == 1 || isEditor)
 		{
-			CreateButtons(CreatureMorpherUtils.Instance.GetPackCreatures("Animal Pack (Bugs)"), true);
+			CreateButtons(GetPackCreatures("Animal Pack (Bugs)"), true);
 		}
 		if (PlayerData.Instance.GetGlobalShort("creature_pack_8") == 1 || isEditor)
 		{
-			CreateButtons(CreatureMorpherUtils.Instance.GetPackCreatures("Animal Pack (Dogs)"), true);
+			CreateButtons(GetPackCreatures("Animal Pack (Dogs)"), true);
 		}
 		if (PlayerData.Instance.GetGlobalShort("creature_pack_9") == 1 || isEditor)
 		{
-			CreateButtons(CreatureMorpherUtils.Instance.GetPackCreatures("Animal Pack (People)"), true);
+			CreateButtons(GetPackCreatures("Animal Pack (People)"), true);
 		}
 		if (PlayerData.Instance.GetGlobalShort("creature_pack_12") == 1 || isEditor)
 		{
-			CreateButtons(CreatureMorpherUtils.Instance.GetPackCreatures("Animal Pack (Cute 2)"), true);
+			CreateButtons(GetPackCreatures("Animal Pack (Cute 2)"), true);
 		}
 		if (PlayerData.Instance.GetGlobalShort("creature_pack_13") == 1 || isEditor)
 		{
-			CreateButtons(CreatureMorpherUtils.Instance.GetPackCreatures("Animal Pack (Birds)"), true);
+			CreateButtons(GetPackCreatures("Animal Pack (Birds)"), true);
 		}
 		if (PlayerData.Instance.GetGlobalShort("creature_pack_14") == 1 || isEditor)
 		{
-			CreateButtons(CreatureMorpherUtils.Instance.GetPackCreatures("Animal Pack (Jungle)"), true);
+			CreateButtons(GetPackCreatures("Animal Pack (Jungle)"), true);
 		}
 		List<string> list = new List<string>();
 		for (int i = 0; i < PlayerData.Instance.GetGlobalShort("n_free_creatures"); i++)
@@ -458,7 +510,7 @@ public class BreedControl : MonoBehaviour, OrderedStart
 			}
 			InitializeGameplay(true);
 			state_t = state.none;
-			GameplayGUIControl.Instance.GiveAllOverheads();
+			GameController.Instance.GiveAllOverheads();
 			GameplayGUIControl.Instance.ShowGameplayGui();
 			StartCoroutine(DelayedHideBreeder(2f));
 			return;
@@ -466,7 +518,7 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		EndBreeder();
 		UnityEngine.Object.Destroy(mother);
 		UnityEngine.Object.Destroy(father);
-		BreedComplete(father_creature, mother_creature, text_result_name.text);
+		BreedComplete(father_creature, mother_creature, text_result_name.text, result);
 		PlayBreedWhoosh();
 		foreach (GameObject item in ChunkControl.Instance.enable_on_accept)
 		{
@@ -484,7 +536,7 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		ChunkControl.Instance.enable_on_accept.Clear();
 	}
 
-	private void BreedComplete(string parent0, string parent1, string result_name)
+	private void BreedComplete(string parent0, string parent1, string result_name, GameObject player_model)
 	{
 		GameplayGUIControl.Instance.ShowGameplayGui();
 		AudioControl.Instance.PlayGenericClick();
@@ -498,7 +550,6 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		GameController.Instance.OverwritePlayerLevel(1, "");
 		GameController.Instance.SavePlayerLevelToDisk();
 		GameplayGUIControl.Instance.text_playerLevel.text = "Level 1";
-		GameplayGUIControl.Instance.RedrawAllStatNibs();
 		GameplayGUIControl.Instance.RedrawSkillPointsSpendableText();
 		PerkControl.Instance.InitializeEmptyPerkList();
 		if (starting_perk_key == "")
@@ -509,17 +560,25 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		PerkControl.Instance.SavePerkLevel(starting_perk_key);
 		PerkControl.Instance.perk_slot_A = starting_perk_key;
 		PerkControl.Instance.SaveEquippedPerksToDisk();
-		GameplayGUIControl.Instance.RedrawEquippedPerkSlots();
+		PerkControl.Instance.RedrawEquippedPerkSlots();
+		ChunkControl.Instance.player_chunk_X = -1;
+		ChunkControl.Instance.player_chunk_Z = 0;
 		GameController.Instance.animate_exp_bar = true;
 		GameController.Instance.ResetVariables();
-		MobControl.Instance.SpawnMainPlayer(GameController.Instance.player_parent_creatures, campos_result.transform.position + Vector3.up * SharedCreature.H, "LOCAL");
-		GameplayGUIControl.Instance.DrawComboText();
-		GameController.Instance.StartTrackingDepth();
+		GameController.Instance.CreatePlayer(player_model, campos_result.transform.position, true);
 		GameController.Instance.UNPAUSE_GAME();
+		GameServerSender.Instance.SendRespawn();
+		if (GameServerConnector.Instance.FullyInGame() && !GameServerConnector.Instance.is_host)
+		{
+			GameServerConnector.Instance.slow_load_chunks_begin = DateTime.UtcNow;
+		}
 		state_t = state.none;
 		ZoneData new_zone_data = ZoneDataControl.Instance.LoadOverworld();
 		ZoneDataControl.Instance.ChangeZone(new_zone_data, ZoneDataControl.change_zone_type.custom_position_no_transition, campos_result.transform.position, null, true, false, false);
-		GameController.time_of_day = 0.35f;
+		if (!GameServerConnector.Instance.FullyInGame())
+		{
+			GameController.time_of_day = 0.35f;
+		}
 		InitializeGameplay(false);
 		StartCoroutine(DelayedHideBreeder(2f));
 	}
@@ -531,8 +590,21 @@ public class BreedControl : MonoBehaviour, OrderedStart
 
 	public void InitializeGameplay(bool on_mutate_or_breed)
 	{
-		GraphicsControl.Instance.SetShadowsOnGameplay();
-		GraphicsControl.Instance.TryEnableFog();
+		int num = GraphicsControl.Instance.GraphicsLevel();
+		if (num >= 5)
+		{
+			QualitySettings.shadows = ShadowQuality.HardOnly;
+			QualitySettings.shadowResolution = ShadowResolution.Medium;
+		}
+		else if (num == 4)
+		{
+			QualitySettings.shadows = ShadowQuality.HardOnly;
+			QualitySettings.shadowResolution = ShadowResolution.Low;
+		}
+		else
+		{
+			QualitySettings.shadows = ShadowQuality.Disable;
+		}
 		initial_pick_animal = false;
 		GameController.Instance.enabled = true;
 		GameController.Instance.SetBackground_Explore();
@@ -562,6 +634,31 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		{
 			SwapTwoButtons(UnityEngine.Random.Range(0, buttons.Count), UnityEngine.Random.Range(0, buttons.Count));
 		}
+		if (!SHOOTING_TRAILER)
+		{
+			return;
+		}
+		bool flag = false;
+		bool flag2 = false;
+		for (int j = 0; j < n_buttons; j++)
+		{
+			if (!flag && buttons[j].GetComponent<BreedButton>().creature == trailer_animal_1)
+			{
+				if (j != 8)
+				{
+					SwapTwoButtons(8, j);
+				}
+				flag = true;
+			}
+			if (!flag2 && buttons[j].GetComponent<BreedButton>().creature == trailer_animal_2)
+			{
+				if (j != 12)
+				{
+					SwapTwoButtons(12, j);
+				}
+				flag2 = true;
+			}
+		}
 	}
 
 	private void SwapTwoButtons(int a, int b)
@@ -581,7 +678,10 @@ public class BreedControl : MonoBehaviour, OrderedStart
 	{
 		if (state_t == state.view_companion_hatch)
 		{
-			PressRenameCompanion();
+			if (!Application.isEditor)
+			{
+				keyboard = TouchScreenKeyboard.Open("", TouchScreenKeyboardType.Default);
+			}
 			return;
 		}
 		GetComponent<Animation>().Play("hide-banners");
@@ -589,7 +689,7 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		StopViewingResult();
 		SetState(state.select_father);
 		GameController.Instance.SetLightAngleToDadAnimal();
-		AdvertControl.Instance.TryAd(AdvertControl.ad_context.on_breeder);
+		AdvertControl.Instance.TryShowInterstitialAd(AdvertControl.ad_context.on_breeder);
 	}
 
 	private IEnumerator SwitchToMother()
@@ -600,22 +700,29 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		SetState(state.select_mother);
 	}
 
-	private void CreateResultAnimal(bool reset_elevator)
+	private void CreateResultAnimal()
 	{
 		if (result != null)
 		{
 			UnityEngine.Object.Destroy(result);
 		}
-		if (reset_elevator)
-		{
-			campos_result.parent.transform.localPosition = elevator_start_pos;
-		}
+		campos_result.parent.transform.localPosition = elevator_start_pos;
 		List<string> list = new List<string>();
-		list.Add(father_creature);
-		list.Add(mother_creature);
-		result = CreatureMorpher.Instance.GetHybridLite_(list, LiteModel.context.creature_player, false, false);
+		if (SHOOTING_TRAILER && trailer_forced_result != "")
+		{
+			list.Add(trailer_forced_result);
+			list.Add(trailer_forced_result);
+		}
+		else
+		{
+			list.Add(father_creature);
+			list.Add(mother_creature);
+		}
+		result = CreatureMorpher.Instance.GetHybridLite(list);
+		result.GetComponent<LiteModel>().animation_choppiness = GraphicsControl.Instance.SpecialAnimationChoppiness();
 		result.transform.SetParent(campos_result);
-		CreatureMorpherUtils.Instance.SetLocalHeight(result, Vector3.zero);
+		result.transform.localPosition = Vector3.zero;
+		SetPerkText();
 	}
 
 	private void SetPerkText()
@@ -640,7 +747,9 @@ public class BreedControl : MonoBehaviour, OrderedStart
 			StartCoroutine(SwitchToMother());
 			break;
 		case state.select_mother:
-			StartCoroutine(CreateResultAnimalAndContinue(true, true));
+			CreateResultAnimal();
+			SetResultText();
+			results_anm.Play();
 			break;
 		case state.select_mutant:
 			ShopControl.Instance.mutation_scroll_white.GetComponent<Animation>().Play();
@@ -652,7 +761,7 @@ public class BreedControl : MonoBehaviour, OrderedStart
 	private void SetResultText()
 	{
 		LiteModel component = result.GetComponent<LiteModel>();
-		string creatureNameArticlePrefix = GetCreatureNameArticlePrefix(component.original.grammatical_gender);
+		string creatureNameDeterminer = GetCreatureNameDeterminer(component.original.grammatical_gender);
 		string text = "?";
 		string grammatical_gender = component.original.grammatical_gender;
 		string noun = component.original.noun;
@@ -668,34 +777,55 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		{
 			text = component.original.adjective_N;
 		}
-		string text2 = "?";
 		switch (TranslationControl.Instance.use_language)
 		{
 		case TranslationControl.languages.English:
 		case TranslationControl.languages.Russian:
-		case TranslationControl.languages.German:
-		case TranslationControl.languages.Korean:
-		case TranslationControl.languages.Polish:
-		case TranslationControl.languages.Turkish:
-			text2 = text + " " + noun;
+			SetBannerText((text + " " + noun).ToUpper(), creatureNameDeterminer);
 			break;
 		case TranslationControl.languages.Portuguese:
 		case TranslationControl.languages.Indonesian:
 		case TranslationControl.languages.Spanish:
-		case TranslationControl.languages.Arabic:
-		case TranslationControl.languages.Vietnamese:
-		case TranslationControl.languages.French:
-		case TranslationControl.languages.Italian:
-			text2 = noun + " " + text;
+			SetBannerText((noun + " " + text).ToUpper(), creatureNameDeterminer);
 			break;
 		case TranslationControl.languages.Thai:
-			text2 = noun + text;
-			break;
-		case TranslationControl.languages.Japanese:
-			text2 = text + noun;
+			SetBannerText(noun + text, creatureNameDeterminer);
 			break;
 		}
-		SetBannerText(text2.ToUpper(), creatureNameArticlePrefix);
+	}
+
+	private string GetCreatureNameDeterminer(string gender)
+	{
+		switch (TranslationControl.Instance.use_language)
+		{
+		case TranslationControl.languages.English:
+			return "THE";
+		case TranslationControl.languages.Russian:
+		case TranslationControl.languages.Indonesian:
+		case TranslationControl.languages.Thai:
+			return "";
+		case TranslationControl.languages.Portuguese:
+			if (gender == "M" || gender == "?")
+			{
+				return "O";
+			}
+			if (gender == "F")
+			{
+				return "A";
+			}
+			break;
+		case TranslationControl.languages.Spanish:
+			if (gender == "M" || gender == "?")
+			{
+				return "EL";
+			}
+			if (gender == "F")
+			{
+				return "LA";
+			}
+			break;
+		}
+		return "THE";
 	}
 
 	private void SetState(state state_t)
@@ -785,7 +915,7 @@ public class BreedControl : MonoBehaviour, OrderedStart
 				ReverseElement(r);
 			}
 			curr_buttons_pos = buttons_pos;
-			animal_selected_name.horizontalAlignment = ((buttons_pos == buttons_pos.left) ? HorizontalAlignmentOptions.Right : HorizontalAlignmentOptions.Left);
+			animal_selected_name.alignment = ((buttons_pos == buttons_pos.left) ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft);
 			if (curr_buttons_pos == buttons_pos.left)
 			{
 				((RectTransform)accept_button.transform).anchoredPosition = Vector2.right * 30f;
@@ -799,29 +929,66 @@ public class BreedControl : MonoBehaviour, OrderedStart
 
 	private void Update()
 	{
-		if (Application.isEditor && GamepadInput.Instance.GetKeyDown(KeyCode.R))
+		if (SHOOTING_TRAILER || RANDOM_MOB_CYCLE)
 		{
-			if (result != null)
+			if (GamepadInput.Instance.GetKeyDown(Key.R))
 			{
-				UnityEngine.Object.Destroy(result);
+				if (result != null)
+				{
+					UnityEngine.Object.Destroy(result);
+				}
+				father_creature = CreatureMorpher.Instance.GetRandomCreature();
+				if (RANDOM_MOB_CYCLE && random_cycle_force_premium_mother)
+				{
+					mother_creature = CreatureMorpher.Instance.GetRandomPremiumCreature();
+				}
+				else
+				{
+					mother_creature = CreatureMorpher.Instance.GetRandomCreature();
+				}
+				List<string> list = new List<string>();
+				if (RANDOM_MOB_CYCLE && random_cycle_force_father != "")
+				{
+					list.Add(random_cycle_force_father);
+				}
+				else
+				{
+					list.Add(father_creature);
+				}
+				list.Add(mother_creature);
+				result = CreatureMorpher.Instance.GetHybridLite(list);
+				result.GetComponent<LiteModel>().animation_choppiness = GraphicsControl.Instance.SpecialAnimationChoppiness();
+				result.transform.SetParent(campos_result);
+				result.transform.localPosition = Vector3.zero;
+				result.transform.localRotation = Quaternion.identity;
+				result.GetComponent<LiteModel>().StartAnimation(0);
+				father.GetComponent<LiteModel>().original.myName = list[0];
+				mother.GetComponent<LiteModel>().original.myName = list[1];
+				SetResultText();
+				SetPerkText();
 			}
-			father_creature = CreatureMorpherUtils.Instance.GetRandomCreature();
-			mother_creature = CreatureMorpherUtils.Instance.GetRandomCreature();
-			StartCoroutine(CreateResultAnimalAndContinue(false, false));
+			if (GamepadInput.Instance.GetKeyDown(Key.T))
+			{
+				result_rot_angle = 3f;
+				rot_point.position = rotate_around.position + new Vector3(Mathf.Sin(result_rot_angle) * result_view_dist, result_cam_h, Mathf.Cos(result_rot_angle) * result_view_dist);
+				rot_point.LookAt(rotate_around.position + Vector3.up * result_cam_view_h);
+				GameController.Instance.mainCamera.transform.position = cam_curr_dest.position;
+				GameController.Instance.mainCamera.transform.rotation = cam_curr_dest.rotation;
+			}
 		}
 		if (can_interact_with_buttons)
 		{
-			if (GamepadInput.Instance.GetLMBDown())
+			if (GamepadInput.Instance.GetMouseButtonDown())
 			{
 				prev_mouse = GamepadInput.Instance.GetMousePosition();
 			}
-			if (release_button_timer > 0f && GamepadInput.Instance.GetLMBUp())
+			if (release_button_timer > 0f && GamepadInput.Instance.GetMouseButtonUp())
 			{
 				SucceedClickButton(attempted_to_click_button);
 				attempted_to_click_button = null;
 				release_button_timer = 0f;
 			}
-			if (GamepadInput.Instance.GetLMB())
+			if (GamepadInput.Instance.GetMouseButton())
 			{
 				float num = (GamepadInput.Instance.GetMousePosition().y - prev_mouse.y) / canvas.scaleFactor;
 				button_parent.transform.localPosition += new Vector3(0f, num, 0f);
@@ -829,6 +996,18 @@ public class BreedControl : MonoBehaviour, OrderedStart
 				buttons_velocity = num;
 			}
 			prev_mouse = GamepadInput.Instance.GetMousePosition();
+		}
+		if (keyboard != null)
+		{
+			if (keyboard.status == TouchScreenKeyboard.Status.Done)
+			{
+				CompanionController.Instance.RenameCompanionOnHatch(keyboard.text);
+				keyboard = null;
+			}
+			else if (keyboard.status == TouchScreenKeyboard.Status.Canceled || keyboard.status == TouchScreenKeyboard.Status.LostFocus)
+			{
+				keyboard = null;
+			}
 		}
 	}
 
@@ -868,10 +1047,10 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		}
 		if (cam_lerp)
 		{
-			CameraAnglesControl.Instance.mainCamera.transform.position = Vector3.Lerp(CameraAnglesControl.Instance.mainCamera.transform.position, cam_curr_dest.position, Time.fixedDeltaTime * cam_lerp_speed);
-			CameraAnglesControl.Instance.mainCamera.transform.rotation = Quaternion.Lerp(CameraAnglesControl.Instance.mainCamera.transform.rotation, cam_curr_dest.rotation, Time.fixedDeltaTime * cam_lerp_speed);
+			GameController.Instance.mainCamera.transform.position = Vector3.Lerp(GameController.Instance.mainCamera.transform.position, cam_curr_dest.position, Time.fixedDeltaTime * cam_lerp_speed);
+			GameController.Instance.mainCamera.transform.rotation = Quaternion.Lerp(GameController.Instance.mainCamera.transform.rotation, cam_curr_dest.rotation, Time.fixedDeltaTime * cam_lerp_speed);
 		}
-		if (!GamepadInput.Instance.GetLMB())
+		if (!GamepadInput.Instance.GetMouseButton())
 		{
 			button_parent.transform.localPosition += new Vector3(0f, buttons_velocity, 0f);
 			buttons_velocity *= 0.94f;
@@ -957,7 +1136,6 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		{
 			float heightValue = GetHeightValue(GameController.Instance.player.GetComponent<SharedCreature>().myCreatureModel.original.height);
 			Vector3 position = GameController.Instance.player.transform.position;
-			position.y = 0f;
 			campos_first_gen.position = Vector3.Lerp(position + (campos_first_animal_short.position - spawn_father.position), position + (campos_first_animal_tall.position - spawn_father.position), heightValue);
 			campos_first_gen.rotation = Quaternion.Lerp(campos_first_animal_short.rotation, campos_first_animal_tall.rotation, heightValue);
 		}
@@ -999,7 +1177,14 @@ public class BreedControl : MonoBehaviour, OrderedStart
 			return;
 		}
 		result.transform.localRotation = Quaternion.identity;
-		result.GetComponent<LiteModel>().StartAnimation(0);
+		if (SHOOTING_TRAILER)
+		{
+			result.GetComponent<LiteModel>().StartAnimation(0, trailer_animation_speed);
+		}
+		else
+		{
+			result.GetComponent<LiteModel>().StartAnimation(0);
+		}
 		ViewResult(cam_result_rotate_around, 3f);
 		GameController.Instance.SetLightAngleToResultAnimal();
 	}
@@ -1038,25 +1223,33 @@ public class BreedControl : MonoBehaviour, OrderedStart
 
 	public void SetBannerText(string text, string THE_str = "")
 	{
+		if (TranslationControl.Instance.use_language == TranslationControl.languages.Russian || TranslationControl.Instance.use_language == TranslationControl.languages.Thai)
+		{
+			text_result_name.font = translated_font;
+		}
+		if (SHOOTING_TRAILER && trailer_overwrite_name != "")
+		{
+			text_result_name.text = trailer_overwrite_name;
+			text_THE.SetActive(false);
+			return;
+		}
+		if (RANDOM_MOB_CYCLE)
+		{
+			text_result_name.text = father.GetComponent<LiteModel>().original.myName + " + " + mother.GetComponent<LiteModel>().original.myName;
+			text_THE.SetActive(false);
+			return;
+		}
 		text_result_name.text = text;
 		if (THE_str != "")
 		{
+			text_THE.GetComponent<Text>().text = THE_str;
 			text_THE.SetActive(true);
-			text_THE.GetComponent<TextMeshProUGUI>().text = THE_str;
+			int num = Mathf.Max(-32 - (int)(text_result_name.preferredWidth * 0.5f), -333);
+			text_THE.transform.localPosition = new Vector3(num, text_THE.transform.localPosition.y, text_THE.transform.localPosition.z);
 		}
 		else
 		{
 			text_THE.SetActive(false);
-		}
-		if (THE_str != "")
-		{
-			if (dealyed_adjust_mini_the != null)
-			{
-				StopCoroutine(dealyed_adjust_mini_the);
-				dealyed_adjust_mini_the = null;
-			}
-			dealyed_adjust_mini_the = DelayedAdjustMiniTHE();
-			StartCoroutine(dealyed_adjust_mini_the);
 		}
 	}
 
@@ -1073,13 +1266,13 @@ public class BreedControl : MonoBehaviour, OrderedStart
 			perk_display.SetActive(true);
 			if (banner_type_t == banner_type.breed)
 			{
-				banner_button_A.transform.Find("Text").GetComponent<TextMeshProUGUI>().text = TranslationControl.Instance.TranslateGeneral("ACCEPT", "GUI");
-				banner_button_B.transform.Find("Text (1)").GetComponent<TextMeshProUGUI>().text = TranslationControl.Instance.TranslateGeneral("TRY AGAIN", "GUI");
+				banner_button_A.transform.Find("Text").GetComponent<Text>().text = TranslationControl.Instance.TranslateGeneral("ACCEPT", "GUI");
+				banner_button_B.transform.Find("Text (1)").GetComponent<Text>().text = TranslationControl.Instance.TranslateGeneral("TRY AGAIN", "GUI");
 			}
 			else
 			{
-				banner_button_A.transform.Find("Text").GetComponent<TextMeshProUGUI>().text = "OKAY";
-				banner_button_B.transform.Find("Text (1)").GetComponent<TextMeshProUGUI>().text = "RENAME";
+				banner_button_A.transform.Find("Text").GetComponent<Text>().text = "OKAY";
+				banner_button_B.transform.Find("Text (1)").GetComponent<Text>().text = "RENAME";
 			}
 			break;
 		case banner_type.mutate:
@@ -1134,13 +1327,17 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		UnityEngine.Object.Destroy(mutant);
 		UnityEngine.Object.Destroy(bubbles);
 		ShowBanners(banner_type.mutate);
+		view_result_rotate = true;
+		AdjustCamHeightToCreatureHeight(result, true);
 		List<string> list = new List<string>();
 		foreach (string item in GameController.Instance.player.GetComponent<SharedCreature>().myCreatureModel.original.creatures_that_made_me)
 		{
 			list.Add(item);
 		}
 		list.Add(mutant.GetComponent<LiteModel>().original.creatures_that_made_me[0]);
-		result = CreatureMorpher.Instance.GetHybridLite_(list, LiteModel.context.creature_player, false, false);
+		result = CreatureMorpher.Instance.GetHybridLite(list);
+		result.GetComponent<LiteModel>().animation_choppiness = GraphicsControl.Instance.SpecialAnimationChoppiness();
+		result.transform.position = new Vector3(mid_mutant.position.x, 0f, mid_mutant.position.z);
 		result.transform.rotation = Quaternion.Euler(0f, 220f, 0f);
 		result.GetComponent<LiteModel>().StartAnimation(0);
 		string text = "?";
@@ -1153,17 +1350,15 @@ public class BreedControl : MonoBehaviour, OrderedStart
 			switch (use_language)
 			{
 			case TranslationControl.languages.English:
-			case TranslationControl.languages.Turkish:
 				text = "Mutant";
 				break;
 			case TranslationControl.languages.Russian:
-				text = "мутировавший";
-				text2 = "мутировавшая";
-				text3 = "мутировавшего";
+				text = "\u043c\u0443\u0442\u0438\u0440\u043e\u0432\u0430\u0432\u0448\u0438\u0439";
+				text2 = "\u043c\u0443\u0442\u0438\u0440\u043e\u0432\u0430\u0432\u0448\u0430\u044f";
+				text3 = "\u043c\u0443\u0442\u0438\u0440\u043e\u0432\u0430\u0432\u0448\u0435\u0433\u043e";
 				break;
 			case TranslationControl.languages.Portuguese:
 			case TranslationControl.languages.Spanish:
-			case TranslationControl.languages.Italian:
 				text = "Mutante";
 				text2 = "Mutante";
 				break;
@@ -1171,34 +1366,7 @@ public class BreedControl : MonoBehaviour, OrderedStart
 				text = "Mutan";
 				break;
 			case TranslationControl.languages.Thai:
-				text = "กลายพันธุ์";
-				break;
-			case TranslationControl.languages.Arabic:
-				text = "متحوّل";
-				text2 = "متحوّلة";
-				break;
-			case TranslationControl.languages.German:
-				text = "Mutierter";
-				text2 = "Mutierte";
-				text3 = "Mutiertes";
-				break;
-			case TranslationControl.languages.Japanese:
-				text = "突然変異の";
-				break;
-			case TranslationControl.languages.Korean:
-				text = "돌연변이의";
-				break;
-			case TranslationControl.languages.Polish:
-				text = "Zmutowany";
-				text2 = "Zmutowana";
-				text3 = "Zmutowane";
-				break;
-			case TranslationControl.languages.Vietnamese:
-				text = "Đột Biến";
-				break;
-			case TranslationControl.languages.French:
-				text = "Mutant";
-				text2 = "Mutante";
+				text = "\u0e01\u0e25\u0e32\u0e22\u0e1e\u0e31\u0e19\u0e18\u0e38\u0e4c";
 				break;
 			}
 			break;
@@ -1209,13 +1377,13 @@ public class BreedControl : MonoBehaviour, OrderedStart
 				text = "Legendary";
 				break;
 			case TranslationControl.languages.Russian:
-				text = "легендарный";
-				text2 = "легендарная";
-				text3 = "легендарное";
+				text = "\u043b\u0435\u0433\u0435\u043d\u0434\u0430\u0440\u043d\u044b\u0439";
+				text2 = "\u043b\u0435\u0433\u0435\u043d\u0434\u0430\u0440\u043d\u0430\u044f";
+				text3 = "\u043b\u0435\u0433\u0435\u043d\u0434\u0430\u0440\u043d\u043e\u0435";
 				break;
 			case TranslationControl.languages.Portuguese:
-				text = "Lendário";
-				text2 = "Lendária";
+				text = "Lend\u00e1rio";
+				text2 = "Lend\u00e1ria";
 				break;
 			case TranslationControl.languages.Indonesian:
 				text = "Legendaris";
@@ -1225,41 +1393,7 @@ public class BreedControl : MonoBehaviour, OrderedStart
 				text2 = "Legendaria";
 				break;
 			case TranslationControl.languages.Thai:
-				text = "ตำนาน";
-				break;
-			case TranslationControl.languages.Arabic:
-				text = "أسطوري";
-				text2 = "أسطورية";
-				break;
-			case TranslationControl.languages.German:
-				text = "Legendärer";
-				text2 = "Legendäre";
-				text3 = "Legendäres";
-				break;
-			case TranslationControl.languages.Japanese:
-				text = "伝説の";
-				break;
-			case TranslationControl.languages.Korean:
-				text = "전설적인";
-				break;
-			case TranslationControl.languages.Polish:
-				text = "Legendarny";
-				text2 = "Legendarna";
-				text3 = "Legendarne";
-				break;
-			case TranslationControl.languages.Turkish:
-				text = "Efsanevi";
-				break;
-			case TranslationControl.languages.Vietnamese:
-				text = "Huyền Thoại";
-				break;
-			case TranslationControl.languages.French:
-				text = "Légendaire";
-				text2 = "Légendaire";
-				break;
-			case TranslationControl.languages.Italian:
-				text = "Leggendario";
-				text2 = "Leggendaria";
+				text = "\u0e15\u0e33\u0e19\u0e32\u0e19";
 				break;
 			}
 			break;
@@ -1270,9 +1404,9 @@ public class BreedControl : MonoBehaviour, OrderedStart
 				text = "God";
 				break;
 			case TranslationControl.languages.Russian:
-				text = "Бог";
-				text2 = "Бог";
-				text3 = "Бог";
+				text = "\u0411\u043e\u0433";
+				text3 = "\u0411\u043e\u0433";
+				text2 = "\u0411\u043e\u0433";
 				break;
 			case TranslationControl.languages.Portuguese:
 				text = "De Deus";
@@ -1286,41 +1420,7 @@ public class BreedControl : MonoBehaviour, OrderedStart
 				text2 = "Dios";
 				break;
 			case TranslationControl.languages.Thai:
-				text = "พระ เจ้า";
-				break;
-			case TranslationControl.languages.Arabic:
-				text = "إلهيّ";
-				text2 = "إلهيّة";
-				break;
-			case TranslationControl.languages.German:
-				text = "Göttlicher";
-				text2 = "Göttliche";
-				text3 = "Göttliches";
-				break;
-			case TranslationControl.languages.Japanese:
-				text = "神の";
-				break;
-			case TranslationControl.languages.Korean:
-				text = "신의";
-				break;
-			case TranslationControl.languages.Polish:
-				text = "Boski";
-				text2 = "Boska";
-				text3 = "Boskie";
-				break;
-			case TranslationControl.languages.Turkish:
-				text = "İlahi";
-				break;
-			case TranslationControl.languages.Vietnamese:
-				text = "Thần Thánh";
-				break;
-			case TranslationControl.languages.French:
-				text = "Divin";
-				text2 = "Divine";
-				break;
-			case TranslationControl.languages.Italian:
-				text = "Divino";
-				text2 = "Divina";
+				text = "\u0e1e\u0e23\u0e30 \u0e40\u0e08\u0e49\u0e32";
 				break;
 			}
 			break;
@@ -1331,54 +1431,20 @@ public class BreedControl : MonoBehaviour, OrderedStart
 				text = "Mythical";
 				break;
 			case TranslationControl.languages.Russian:
-				text = "мифический";
-				text2 = "мифическая";
-				text3 = "мифическое";
+				text = "\u043c\u0438\u0444\u0438\u0447\u0435\u0441\u043a\u0438\u0439";
+				text2 = "\u043c\u0438\u0444\u0438\u0447\u0435\u0441\u043a\u0430\u044f";
+				text3 = "\u043c\u0438\u0444\u0438\u0447\u0435\u0441\u043a\u043e\u0435";
 				break;
 			case TranslationControl.languages.Portuguese:
 			case TranslationControl.languages.Spanish:
-				text = "Mítico";
-				text2 = "Mítica";
+				text = "M\u00edtico";
+				text2 = "M\u00edtica";
 				break;
 			case TranslationControl.languages.Indonesian:
 				text = "Mitos";
 				break;
 			case TranslationControl.languages.Thai:
-				text = "ตํานาน";
-				break;
-			case TranslationControl.languages.Arabic:
-				text = "أسطوري";
-				text2 = "أسطورية";
-				break;
-			case TranslationControl.languages.German:
-				text = "Mythischer";
-				text2 = "Mythische";
-				text3 = "Mythisches";
-				break;
-			case TranslationControl.languages.Japanese:
-				text = "神話の";
-				break;
-			case TranslationControl.languages.Korean:
-				text = "신화의";
-				break;
-			case TranslationControl.languages.Polish:
-				text = "Mityczny";
-				text2 = "Mityczna";
-				text3 = "Mityczne";
-				break;
-			case TranslationControl.languages.Turkish:
-				text = "Efsanevi";
-				break;
-			case TranslationControl.languages.Vietnamese:
-				text = "Huyền Thoại";
-				break;
-			case TranslationControl.languages.French:
-				text = "Mythique";
-				text2 = "Mythique";
-				break;
-			case TranslationControl.languages.Italian:
-				text = "Mitico";
-				text2 = "Mitica";
+				text = "\u0e15\u0e4d\u0e32\u0e19\u0e32\u0e19";
 				break;
 			}
 			break;
@@ -1389,54 +1455,20 @@ public class BreedControl : MonoBehaviour, OrderedStart
 				text = "Unholy";
 				break;
 			case TranslationControl.languages.Russian:
-				text = "демонический";
-				text2 = "демонический";
-				text3 = "демоническое";
+				text = "\u0434\u0435\u043c\u043e\u043d\u0438\u0447\u0435\u0441\u043a\u0438\u0439";
+				text2 = "\u0434\u0435\u043c\u043e\u043d\u0438\u0447\u0435\u0441\u043a\u0438\u0439";
+				text3 = "\u0434\u0435\u043c\u043e\u043d\u0438\u0447\u0435\u0441\u043a\u043e\u0435";
 				break;
 			case TranslationControl.languages.Portuguese:
 			case TranslationControl.languages.Spanish:
-				text = "Demoníaco";
-				text2 = "Demoníaca";
+				text = "Demon\u00edaco";
+				text2 = "Demon\u00edaca";
 				break;
 			case TranslationControl.languages.Indonesian:
 				text = "Jurang";
 				break;
 			case TranslationControl.languages.Thai:
-				text = "ไม่หมกหวา";
-				break;
-			case TranslationControl.languages.Arabic:
-				text = "نجس";
-				text2 = "نجسة";
-				break;
-			case TranslationControl.languages.German:
-				text = "Unheiliger";
-				text2 = "Unheilige";
-				text3 = "Unheiliges";
-				break;
-			case TranslationControl.languages.Japanese:
-				text = "不浄な";
-				break;
-			case TranslationControl.languages.Korean:
-				text = "불경한";
-				break;
-			case TranslationControl.languages.Polish:
-				text = "Nieświęty";
-				text2 = "Nieświęta";
-				text3 = "Nieświęte";
-				break;
-			case TranslationControl.languages.Turkish:
-				text = "Kutsal Olmayan";
-				break;
-			case TranslationControl.languages.Vietnamese:
-				text = "Ô Uế";
-				break;
-			case TranslationControl.languages.French:
-				text = "Impie";
-				text2 = "Impure";
-				break;
-			case TranslationControl.languages.Italian:
-				text = "Empio";
-				text2 = "Empia";
+				text = "\u0e44\u0e21\u0e48\u0e2b\u0e21\u0e01\u0e2b\u0e27\u0e32";
 				break;
 			}
 			break;
@@ -1447,13 +1479,12 @@ public class BreedControl : MonoBehaviour, OrderedStart
 				text = "Supreme";
 				break;
 			case TranslationControl.languages.Russian:
-				text = "верховный";
-				text2 = "высшая";
-				text3 = "высшее";
+				text = "\u0432\u0435\u0440\u0445\u043e\u0432\u043d\u044b\u0439";
+				text2 = "\u0432\u044b\u0441\u0448\u0430\u044f";
+				text3 = "\u0432\u044b\u0441\u0448\u0435\u0435";
 				break;
 			case TranslationControl.languages.Portuguese:
 			case TranslationControl.languages.Spanish:
-			case TranslationControl.languages.Italian:
 				text = "Supremo";
 				text2 = "Suprema";
 				break;
@@ -1461,42 +1492,44 @@ public class BreedControl : MonoBehaviour, OrderedStart
 				text = "Tertinggi";
 				break;
 			case TranslationControl.languages.Thai:
-				text = "ฎีกา";
-				break;
-			case TranslationControl.languages.Arabic:
-				text = "أسمى";
-				text2 = "أسمى";
-				break;
-			case TranslationControl.languages.German:
-				text = "Oberster";
-				text2 = "Oberste";
-				text3 = "Oberstes";
-				break;
-			case TranslationControl.languages.Japanese:
-				text = "至高の";
-				break;
-			case TranslationControl.languages.Korean:
-				text = "최고의";
-				break;
-			case TranslationControl.languages.Polish:
-				text = "Najwyższy";
-				text2 = "Najwyższa";
-				text3 = "Najwyższe";
-				break;
-			case TranslationControl.languages.Turkish:
-				text = "Yüce";
-				break;
-			case TranslationControl.languages.Vietnamese:
-				text = "Tối Cao";
-				break;
-			case TranslationControl.languages.French:
-				text = "Suprême";
-				text2 = "Suprême";
+				text = "\u0e0e\u0e35\u0e01\u0e32";
 				break;
 			}
 			break;
 		}
-		StartCoroutine(FinishMutateResultWhenReady(text, text2, text3));
+		CreatureModel original = result.GetComponent<LiteModel>().original;
+		string creatureNameDeterminer = GetCreatureNameDeterminer(original.grammatical_gender);
+		string noun = original.noun;
+		string grammatical_gender = original.grammatical_gender;
+		string text4 = "???";
+		if (!Startup.StringNullOrWhitespace(noun))
+		{
+			text4 = char.ToUpper(noun[0]) + noun.Substring(1);
+		}
+		string text5 = ((grammatical_gender == "M" || grammatical_gender == "?") ? text : ((grammatical_gender == "F") ? text2 : ((!(grammatical_gender == "N")) ? "?" : text3)));
+		switch (TranslationControl.Instance.use_language)
+		{
+		case TranslationControl.languages.Portuguese:
+		case TranslationControl.languages.Indonesian:
+		case TranslationControl.languages.Spanish:
+			SetBannerText(text4 + " " + text5, creatureNameDeterminer);
+			break;
+		case TranslationControl.languages.English:
+		case TranslationControl.languages.Russian:
+			SetBannerText(text5 + " " + text4, creatureNameDeterminer);
+			break;
+		case TranslationControl.languages.Thai:
+			SetBannerText(text4 + text5, creatureNameDeterminer);
+			break;
+		}
+		UnityEngine.Object.Destroy(GameController.Instance.player.GetComponent<SharedCreature>().myCreatureModel.gameObject);
+		GameController.Instance.player.transform.position = new Vector3(mid_mutant.position.x, SharedCreature.H, mid_mutant.position.z);
+		GameController.Instance.player.transform.localScale = Vector3.one;
+		result.transform.SetParent(GameController.Instance.player.transform.Find("model goes here"));
+		result.transform.localPosition = Vector3.zero;
+		GameController.Instance.player.GetComponent<SharedCreature>().myCreatureModel = result.GetComponent<LiteModel>();
+		GameController.Instance.player.GetComponent<SharedCreature>().OnEquipmentChanged();
+		CreatureMorpher.Instance.CreateMutantParticle(GameController.Instance.player.GetComponent<SharedCreature>().myCreatureModel.GetComponent<LiteModel>());
 	}
 
 	public void AcceptMutant()
@@ -1508,9 +1541,10 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		PlayerData.Instance.SetSlotString("creatureName", text_result_name.text, PlayerData.filename_t.general);
 		GameController.Instance.player_parent_creatures.Add(mutant_creature);
 		GameController.Instance.SaveParentCreaturesToDisk();
+		GameServerSender.Instance.SendUpdateParentCreatures();
 		InitializeGameplay(true);
 		state_t = state.none;
-		GameplayGUIControl.Instance.GiveAllOverheads();
+		GameController.Instance.GiveAllOverheads();
 		GameplayGUIControl.Instance.ShowGameplayGui();
 		StartCoroutine(DelayedHideBreeder(2f));
 	}
@@ -1518,7 +1552,7 @@ public class BreedControl : MonoBehaviour, OrderedStart
 	private IEnumerator DelayedCompanionAd()
 	{
 		yield return new WaitForSeconds(1.7f);
-		AdvertControl.Instance.TryAd(AdvertControl.ad_context.FORCED);
+		AdvertControl.Instance.TryShowInterstitialAd(AdvertControl.ad_context.FORCED);
 	}
 
 	public void SkipBreedScreen(bool player_auto_dead, string start_zone, Vector3 start_position, Action on_interior_model_complete, bool send_respawn)
@@ -1528,6 +1562,10 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		GameController.Instance.EnableElevator(false);
 		GameController.Instance.ResetVariables();
 		LoadEverythingFromDisk(start_position);
+		if (send_respawn)
+		{
+			GameServerSender.Instance.SendRespawn();
+		}
 		InitializeGameplay(false);
 		text_result_name.text = PlayerData.Instance.GetSlotString("creatureName", PlayerData.filename_t.general);
 		ZoneData new_zone_data = ZoneDataControl.Instance.LoadZoneDataFromDisk(start_zone);
@@ -1546,7 +1584,7 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		AudioControl.Instance.PlayIntroMusic();
 		GameController.Instance.EnableElevator(false);
 		InitializeGameplay(false);
-		ZoneDataControl.Instance.ChangeZone(ZoneDataControl.Instance.LoadOverworld(), ZoneDataControl.change_zone_type.custom_position, MapEditorControl.Instance.editor_start_position, null, true, false, true);
+		ZoneDataControl.Instance.ChangeZone(ZoneDataControl.Instance.LoadOverworld(), ZoneDataControl.change_zone_type.custom_position, MapEditorControl.Instance.editor_start_position, null, true, false);
 		StartCoroutine(DelayedHideBreeder(0.1f));
 	}
 
@@ -1561,16 +1599,19 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		GameController.Instance.LoadPlayerStatsFromDisk();
 		GameplayGUIControl.Instance.RedrawAllStatNibs();
 		GameController.Instance.LoadParentCreaturesFromDisk();
-		MobControl.Instance.SpawnMainPlayer(GameController.Instance.player_parent_creatures, player_start_position, "LOCAL");
-		GameplayGUIControl.Instance.DrawComboText();
-		GameController.Instance.StartTrackingDepth();
-		CreatureMorpherUtils.Instance.CreateMutantParticle(GameController.Instance.player.GetComponent<SharedCreature>().myCreatureModel.GetComponent<LiteModel>());
-		GameController.Instance.prev_player_pos = player_start_position;
+		result = CreatureMorpher.Instance.CreatePlayerCreatureModel(PlayerData.Instance.SLOT);
+		result.transform.position = campos_result.position;
+		result.transform.SetParent(campos_result);
+		result.transform.localRotation = Quaternion.identity;
+		GameController.Instance.CreatePlayer(result, campos_result.transform.position, false);
+		CreatureMorpher.Instance.CreateMutantParticle(GameController.Instance.player.GetComponent<SharedCreature>().myCreatureModel.GetComponent<LiteModel>());
+		GameController.Instance.player.transform.position = player_start_position;
+		GameController.Instance.prev_player_pos = GameController.Instance.player.transform.position;
 		PerkControl.Instance.LoadPerkLevelsFromDisk();
 		PerkControl.Instance.LoadEquippedPerksFromDisk();
 		PerkControl.Instance.LoadPerkScreenPositioningFromDisk();
 		PerkControl.Instance.LoadGenomesFromDisk();
-		GameplayGUIControl.Instance.RedrawEquippedPerkSlots();
+		PerkControl.Instance.RedrawEquippedPerkSlots();
 		inventory_ctr.Instance.LoadInventory();
 	}
 
@@ -1588,21 +1629,20 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		GameController.Instance.currentEXP = num3 + currentEXP;
 		GameController.Instance.SaveCurrentExpToDisk();
 		GameController.Instance.animate_exp_bar = true;
-		GameController.Instance.showOverheadNotifAbovePlayer("+" + num3 + " Exp!", true, true);
+		GameController.Instance.showOverheadNotif("+" + num3 + " Exp!", GameController.Instance.player.transform.position, true, true);
 	}
 
 	private void CreateParent(ref GameObject parent, Vector3 position, Quaternion rotation, string creature_name)
 	{
-		int request_id = ++selected_parent_name_request_id;
 		if (parent != null)
 		{
 			UnityEngine.Object.Destroy(parent);
 		}
-		parent = CreatureMorpher.Instance.GetHybridLite_(creature_name, LiteModel.context.breed_parent_animal, false, false);
-		CreatureMorpherUtils.Instance.SetLocalHeight(parent, position);
+		parent = CreatureMorpher.Instance.GetHybridLite(creature_name);
+		parent.transform.position = position;
 		parent.transform.rotation = rotation;
 		parent.GetComponent<LiteModel>().StartAnimation(0);
-		StartCoroutine(SetSelectedParentNameWhenReady(parent, request_id));
+		animal_selected_name.text = FirstCharUpper(parent.GetComponent<LiteModel>().original.myName);
 	}
 
 	private void HideButtons()
@@ -1635,6 +1675,11 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		}
 	}
 
+	private List<string> GetPackCreatures(string pack_name)
+	{
+		return CreatureMorpher.Instance.premium_creature_names[pack_name];
+	}
+
 	private void CreateButtons(List<string> creature_names, bool premium)
 	{
 		for (int i = 0; i < creature_names.Count; i++)
@@ -1649,7 +1694,7 @@ public class BreedControl : MonoBehaviour, OrderedStart
 			gameObject.transform.Find("Image").GetComponent<Image>().enabled = false;
 			gameObject.GetComponent<BreedButton>().creature = creature_names[i];
 			creatures_created.Add(creature_names[i]);
-			if (premium)
+			if (premium && !SHOOTING_TRAILER)
 			{
 				gameObject.GetComponent<Image>().sprite = spr_premium_button;
 			}
@@ -1658,18 +1703,9 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		}
 	}
 
-	public static string FirstCharUpper(string input, CultureInfo culture = null)
+	public static string FirstCharUpper(string input)
 	{
-		if (string.IsNullOrEmpty(input))
-		{
-			return input;
-		}
-		if (culture == null)
-		{
-			culture = CultureInfo.CurrentCulture;
-		}
-		int num = ((input.Length < 2 || !char.IsSurrogatePair(input, 0)) ? 1 : 2);
-		return input.Substring(0, num).ToUpper(culture) + input.Substring(num);
+		return char.ToUpper(input[0]) + input.Substring(1);
 	}
 
 	private float GetHeightValue(float height)
@@ -1688,213 +1724,5 @@ public class BreedControl : MonoBehaviour, OrderedStart
 		R.anchorMin = vector;
 		R.anchorMax = vector;
 		R.anchoredPosition = Vector2.zero;
-	}
-
-	private void PressRenameCompanion()
-	{
-		GameObject gameObject = WindowPrefabsControl.Instance.CreateScreen("COMPANION_RENAME_HATCH", WindowPrefabsControl.build_into_t.breed_ctr, WindowPrefabsControl.set_transform_t.over_top);
-		gameObject.transform.Find("window").Find("input").GetComponent<TMP_InputField>().SetTextWithoutNotify(Instance.text_result_name.text);
-	}
-
-	public void AcceptNewCompanionName()
-	{
-		string text = WindowPrefabsControl.Instance.GetScreen("COMPANION_RENAME_HATCH").transform.Find("window").Find("input").GetComponent<TMP_InputField>().text;
-		WindowPrefabsControl.Instance.DestroyScreen("COMPANION_RENAME_HATCH");
-		CompanionController.Instance.RenameCompanionOnHatch(text);
-	}
-
-	private void DoCreateResultAnimalAndContinue(bool reset_elevator, bool play_results_anm_on_complete)
-	{
-		StartCoroutine(CreateResultAnimalAndContinue(reset_elevator, play_results_anm_on_complete));
-	}
-
-	private IEnumerator CreateResultAnimalAndContinue(bool reset_elevator, bool play_results_anm_on_complete)
-	{
-		CreateResultAnimal(reset_elevator);
-		LiteModel result_model = ((result != null) ? result.GetComponent<LiteModel>() : null);
-		while (result_model != null && !result_model.visuals_ready)
-		{
-			yield return null;
-		}
-		if (!(result == null) && !(result_model == null))
-		{
-			SetResultText();
-			SetPerkText();
-			if (play_results_anm_on_complete)
-			{
-				results_anm.Play();
-			}
-		}
-	}
-
-	private IEnumerator FinishMutateResultWhenReady(string adjective_M, string adjective_F, string adjective_N)
-	{
-		LiteModel result_model = ((result != null) ? result.GetComponent<LiteModel>() : null);
-		while (result_model != null && !result_model.visuals_ready)
-		{
-			yield return null;
-		}
-		if (result == null || result_model == null)
-		{
-			yield break;
-		}
-		string creatureNameArticlePrefix = GetCreatureNameArticlePrefix(result_model.original.grammatical_gender);
-		string noun = result_model.original.noun;
-		string grammatical_gender = result_model.original.grammatical_gender;
-		string text = "???";
-		if (!Startup.StringNullOrWhitespace(noun))
-		{
-			text = char.ToUpper(noun[0]) + noun.Substring(1);
-		}
-		string text2 = "?";
-		if (grammatical_gender == "M" || grammatical_gender == "?")
-		{
-			text2 = adjective_M;
-		}
-		else if (grammatical_gender == "F")
-		{
-			text2 = adjective_F;
-		}
-		else if (grammatical_gender == "N")
-		{
-			text2 = adjective_N;
-		}
-		switch (TranslationControl.Instance.use_language)
-		{
-		case TranslationControl.languages.English:
-		case TranslationControl.languages.Russian:
-		case TranslationControl.languages.German:
-		case TranslationControl.languages.Korean:
-		case TranslationControl.languages.Polish:
-		case TranslationControl.languages.Turkish:
-			SetBannerText(text2 + " " + text, creatureNameArticlePrefix);
-			break;
-		case TranslationControl.languages.Portuguese:
-		case TranslationControl.languages.Indonesian:
-		case TranslationControl.languages.Spanish:
-		case TranslationControl.languages.Arabic:
-		case TranslationControl.languages.Vietnamese:
-		case TranslationControl.languages.French:
-		case TranslationControl.languages.Italian:
-			SetBannerText(text + " " + text2, creatureNameArticlePrefix);
-			break;
-		case TranslationControl.languages.Thai:
-			SetBannerText(text + text2, creatureNameArticlePrefix);
-			break;
-		case TranslationControl.languages.Japanese:
-			SetBannerText(text2 + text, creatureNameArticlePrefix);
-			break;
-		}
-		UnityEngine.Object.Destroy(GameController.Instance.player.GetComponent<SharedCreature>().myCreatureModel.gameObject);
-		GameController.Instance.player.transform.position = new Vector3(mid_mutant.position.x, SharedCreature.H, mid_mutant.position.z);
-		GameController.Instance.player.transform.localScale = Vector3.one;
-		result.transform.SetParent(GameController.Instance.player.transform.Find("model goes here"));
-		CreatureMorpherUtils.Instance.SetLocalHeight(result, Vector3.zero);
-		GameController.Instance.player.GetComponent<SharedCreature>().myCreatureModel = result_model;
-		GameController.Instance.player.GetComponent<SharedCreature>().OnEquipmentChanged();
-		CreatureMorpherUtils.Instance.CreateMutantParticle(result_model);
-		view_result_rotate = true;
-		AdjustCamHeightToCreatureHeight(result, true);
-	}
-
-	private IEnumerator SetSelectedParentNameWhenReady(GameObject parent_obj, int request_id)
-	{
-		LiteModel model = ((parent_obj != null) ? parent_obj.GetComponent<LiteModel>() : null);
-		while (model != null && !model.visuals_ready)
-		{
-			yield return null;
-		}
-		if (!(parent_obj == null) && !(model == null) && request_id == selected_parent_name_request_id)
-		{
-			animal_selected_name.text = FirstCharUpper(model.original.myName);
-		}
-	}
-
-	private string GetCreatureNameArticlePrefix(string gender)
-	{
-		bool flag = gender == "M" || gender == "?";
-		bool flag2 = gender == "F";
-		switch (TranslationControl.Instance.use_language)
-		{
-		case TranslationControl.languages.English:
-			return "THE";
-		case TranslationControl.languages.Russian:
-		case TranslationControl.languages.Indonesian:
-		case TranslationControl.languages.Thai:
-		case TranslationControl.languages.Japanese:
-		case TranslationControl.languages.Korean:
-		case TranslationControl.languages.Polish:
-		case TranslationControl.languages.Turkish:
-		case TranslationControl.languages.Vietnamese:
-			return "";
-		case TranslationControl.languages.Portuguese:
-			if (flag)
-			{
-				return "O";
-			}
-			if (flag2)
-			{
-				return "A";
-			}
-			break;
-		case TranslationControl.languages.Spanish:
-			if (flag)
-			{
-				return "EL";
-			}
-			if (flag2)
-			{
-				return "LA";
-			}
-			break;
-		case TranslationControl.languages.Arabic:
-			return "الـ";
-		case TranslationControl.languages.German:
-			if (flag)
-			{
-				return "DER";
-			}
-			if (flag2)
-			{
-				return "DIE";
-			}
-			if (gender == "N")
-			{
-				return "DAS";
-			}
-			break;
-		case TranslationControl.languages.French:
-			if (flag)
-			{
-				return "LE";
-			}
-			if (flag2)
-			{
-				return "LA";
-			}
-			break;
-		case TranslationControl.languages.Italian:
-			if (flag)
-			{
-				return "IL";
-			}
-			if (flag2)
-			{
-				return "LA";
-			}
-			break;
-		}
-		return "THE";
-	}
-
-	private IEnumerator DelayedAdjustMiniTHE()
-	{
-		while (!text_result_name.gameObject.activeInHierarchy)
-		{
-			yield return new WaitForEndOfFrame();
-		}
-		yield return new WaitForEndOfFrame();
-		int num = Mathf.Max(-32 - (int)(text_result_name.renderedWidth * 0.5f), -333);
-		text_THE.transform.localPosition = new Vector3(num, text_THE.transform.localPosition.y, 0f);
 	}
 }

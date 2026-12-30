@@ -1,4 +1,4 @@
-*auto_version=7*
+*auto_version=5*
 
 [4,2] = Stone Bricks (rot 0)
 
@@ -30,18 +30,16 @@
 
 [3,2] = Stone Bricks (rot 0)
 
-[5,5] = Mob - Storm Wizard (Evergreen) (rot 0)
+[5,5] = Mob - Storm Wizard (rot 0)
 	is_killGoal_mob = *string* true
 	associated_quest_name = *string* Dark and Forgotten Magic
 	associated_quest_step = *short* 3
-	overwrite_mob_level = *string* PLAYER_LEVEL*0.41
 
 [7,5] = Basket (rot 0)
 	basket_id = *long* 9076
 
-[2,0] = Mob - Storm Wizard (Evergreen) (rot 0)
+[2,0] = Mob - Storm Wizard (rot 0)
 	is_killGoal_mob = *string* true
 	associated_quest_name = *string* Dark and Forgotten Magic
 	associated_quest_step = *short* 3
-	overwrite_mob_level = *string* PLAYER_LEVEL*0.41
 

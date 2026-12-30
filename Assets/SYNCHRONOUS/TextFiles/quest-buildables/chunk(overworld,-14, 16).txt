@@ -1,4 +1,4 @@
-*auto_version=12*
+*auto_version=11*
 
 [5,0] = Dirt Path (rot 0)
 
@@ -10,7 +10,7 @@
 
 [5,4] = Sign (rot 0)
 	paint = *string* Industrial Hazard
-	sign_text = *string* 'Tiki Town' under construction!
+	sign_text = *string* 'Tiki Town' coming soon!
 
 [4,3] = Big Stone Head (rot 1)
 

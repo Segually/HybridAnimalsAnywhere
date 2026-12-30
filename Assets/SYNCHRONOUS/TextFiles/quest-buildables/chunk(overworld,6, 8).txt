@@ -1,4 +1,4 @@
-*auto_version=13*
+*auto_version=9*
 
 [9,0] = Dirt Path (rot 0)
 

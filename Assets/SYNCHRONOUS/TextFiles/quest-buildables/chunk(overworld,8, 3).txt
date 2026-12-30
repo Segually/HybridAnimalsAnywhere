@@ -1,4 +1,4 @@
-*auto_version=2*
+*auto_version=1*
 *forced_biome=1*
 
 [4,0] = Dirt Path (rot 0)
@@ -13,6 +13,7 @@
 
 [0,2] = Igloo (rot 0)
 	shack_id = *long* 9062
+	password = *string* DEV_LOCKED
 
 [3,2] = Dirt Path (rot 0)
 

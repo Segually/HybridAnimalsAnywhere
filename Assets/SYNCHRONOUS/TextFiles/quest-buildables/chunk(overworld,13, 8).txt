@@ -1,4 +1,4 @@
-*auto_version=2*
+*auto_version=1*
 *forced_biome=2*
 
 [0,1] = Dirt Path (rot 0)
@@ -17,7 +17,7 @@
 
 [0,2] = Sign (rot 0)
 	paint = *string* Industrial Hazard
-	sign_text = *string* Battle Arena under construction!
+	sign_text = *string* Battle Arena coming soon!
 
 [0,2] = Stone Bricks (rot 0)
 

@@ -2,12 +2,11 @@ Wood Pick
 Crafting Table
 Shack
 Stone Sword
-Wood Slingshot
+Stone DoubleDagger
 Basket
 Stone Pick
 Wood Helmet
 Wood Armor
-Stone DoubleDagger
 Snowman
 Stump Chair
 Igloo

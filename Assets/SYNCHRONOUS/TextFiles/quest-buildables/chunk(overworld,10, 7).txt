@@ -1,9 +1,11 @@
-*auto_version=24*
+*auto_version=10*
 *forced_biome=2*
 
 [9,9] = Wood Rails (rot 0)
 
 [8,9] = Wood Rails (rot 1)
+
+[6,9] = Wood Rails (rot 1)
 
 [5,9] = Wood Rails (rot 1)
 
@@ -47,14 +49,4 @@
 	hat = *string* Sombrero
 
 [9,8] = Chair (rot 1)
-
-[4,9] = Wood Rails (rot 1)
-
-[6,8] = Dirt Path (rot 1)
-
-[7,9] = Wooden Gate (rot 2)
-
-[6,9] = Dirt Path (rot 2)
-
-[5,8] = Torch (rot 2)
 

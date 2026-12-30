@@ -6,9 +6,9 @@ using UnityEngine.Purchasing;
 using UnityEngine.SceneManagement;
 using Unity.Services.Core;
 
-public class InAppPurchaseControl : MonoBehaviour, IStoreListener
+public class InAppPurchaseControl : MonoBehaviour, IStoreListener, OrderedStart
 {
-	public enum intialize_state_t
+	private enum intialize_state_t
 	{
 		unknown = 0,
 		succeed = 1,
@@ -21,19 +21,36 @@ public class InAppPurchaseControl : MonoBehaviour, IStoreListener
 
 	private static IExtensionProvider m_StoreExtensionProvider;
 
-	public intialize_state_t initialize_state;
+	private intialize_state_t initialize_state;
 
 	private IAppleExtensions m_AppleExtensions;
 
 	public Dictionary<string, string> price_infos = new Dictionary<string, string>();
 
-	public IEnumerator InitializeUnityGamingServicesThenIAP()
+	public void Start_0()
+	{
+		if (Instance == null)
+		{
+			Instance = this;
+		}
+	}
+
+	public void Start_1()
+	{
+		if (this == Instance)
+		{
+			DontDestroyOnLoad(gameObject);
+			StartCoroutine(InitializeUnityGamingServicesThenIAP());
+		}
+	}
+
+	private IEnumerator InitializeUnityGamingServicesThenIAP()
 	{
 		if (UnityServices.State != ServicesInitializationState.Initialized)
 		{
 			var task = UnityServices.InitializeAsync();
 			while (!task.IsCompleted) yield return null;
-			if (task.IsFaulted || task.IsCanceled) Debug.LogError("Failed to initialize Unity Gaming Services.\n" + task.Exception?.Message);
+			if (task.IsFaulted || task.IsCanceled) Debug.LogError("Failed to initialize Unity Gaming Services.\n" + task.Exception?.ToString());
 			else Debug.Log("Unity Gaming Services successfully initialized.");
 		}
 		else Debug.Log("Unity Gaming Services is already initialized.");
@@ -44,10 +61,10 @@ public class InAppPurchaseControl : MonoBehaviour, IStoreListener
 	{
 		if (IsInitialized()) return;
 		ConfigurationBuilder builder = ConfigurationBuilder.Instance(StandardPurchasingModule.Instance());
-		foreach (string name in purchase_structs_ordering)
+		foreach (string name in ShopControl.Instance.purchase_structs_ordering)
 		{
-			string key = InAppPurchaseUtils.Instance.GetPurchaseableKey(name);
-			string type = InAppPurchaseUtils.Instance.GetPurchaseableType(name);
+			string key = ShopControl.Instance.GetPurchaseableKey(name);
+			string type = ShopControl.Instance.GetPurchaseableType(name);
 			if (type == "subscription")
 			{
 				StoreSpecificIds ids = new StoreSpecificIds();
@@ -66,6 +83,12 @@ public class InAppPurchaseControl : MonoBehaviour, IStoreListener
 		return m_StoreController != null && m_StoreExtensionProvider != null;
 	}
 
+	public void SignalToGame()
+	{
+		if (initialize_state == intialize_state_t.succeed) ShopControl.Instance.ShopFinishedLoading();
+		else if (initialize_state == intialize_state_t.failed) ShopControl.Instance.ShopFailedLoading();
+	}
+
 	public void BuyProductID(string productId)
 	{
 		if (IsInitialized())
@@ -77,10 +100,7 @@ public class InAppPurchaseControl : MonoBehaviour, IStoreListener
 				return;
 			}
 		}
-		if (GetCurrSceneName() == "Game")
-		{
-			ShopControl.Instance.OnTransactionFailed();
-		}
+		ShopControl.Instance.OnTransactionFailed();
 	}
 
 	public void RestoreSubscription()
@@ -107,7 +127,7 @@ public class InAppPurchaseControl : MonoBehaviour, IStoreListener
 			if (success)
 			{
 				PopupControl.Instance.ShowMessage("Restoration complete!\n<color=#aaaaaa>(You might have to reboot the game)</color>", PopupControl.context.message);
-				if (GetCurrSceneName() == "Game" && ShopControl.Instance != null) ShopControl.Instance.RedrawAll();
+				if (ShopControl.Instance != null) ShopControl.Instance.RedrawAll();
 			}
 			else PopupControl.Instance.ShowMessage("ERROR - Restoration could not complete", PopupControl.context.message);
 		});
@@ -126,7 +146,7 @@ public class InAppPurchaseControl : MonoBehaviour, IStoreListener
 		m_AppleExtensions = extensions.GetExtension<IAppleExtensions>();
 		m_AppleExtensions.RegisterPurchaseDeferredListener(OnDeferred);
 		Dictionary<string, string> introductory = m_AppleExtensions.GetIntroductoryPriceDictionary();
-		curr_subscription_status = subscription_status.NOT_SUBSCRIBED;
+		bool subscribed = false;
 		foreach (Product product in controller.products.all)
 		{
 			if (product.receipt != null)
@@ -135,64 +155,40 @@ public class InAppPurchaseControl : MonoBehaviour, IStoreListener
 				if (product.definition.type == ProductType.Subscription)
 				{
 					SubscriptionInfo info = new SubscriptionManager(product, intro).getSubscriptionInfo();
-					if (info.isSubscribed() == Result.True && info.isExpired() == Result.False) curr_subscription_status = subscription_status.SUBSCRIBED;
+					if (info.isSubscribed() == Result.True && info.isExpired() == Result.False) subscribed = true;
 				}
 			}
 			if (price_infos.ContainsKey(product.definition.id)) price_infos[product.definition.id] = product.metadata.localizedPriceString;
 			else price_infos.Add(product.definition.id, product.metadata.localizedPriceString);
 		}
-		if (PlayerData.Instance.GetGlobalShort("no_ads") == 1)
-		{
-			curr_subscription_status = subscription_status.SUBSCRIBED;
-		}
-		if (GetCurrSceneName() == "Game")
-		{
-			ShopControl.Instance.ShopFinishedLoading();
-		}
-		fully_initialized = true;
+		if (!subscribed) AdvertControl.Instance.subscribed_to_remove_ads = false;
+		if (GetCurrSceneName() == "Game") SignalToGame();
+	}
+
+	public bool IsPurchased(string IAP_key, string alt_IAP_key)
+	{
+		if (IAP_key == "no_ads_subscr") return !AdvertControl.Instance.AdsActive();
+		bool alt_empty = Startup.StringNullOrWhitespace(alt_IAP_key);
+		short purchased = PlayerData.Instance.GetGlobalShort(IAP_key);
+		if (!alt_empty && purchased != 1) return PlayerData.Instance.GetGlobalShort(alt_IAP_key) == 1;
+		return purchased == 1;
 	}
 
 	public void OnInitializeFailed(InitializationFailureReason error)
 	{
 		initialize_state = intialize_state_t.failed;
-		if (GetCurrSceneName() == "Game")
-		{
-			ShopControl.Instance.ShopFailedLoading();
-		}
+		if (GetCurrSceneName() == "Game") SignalToGame();
 	}
 
 	public PurchaseProcessingResult ProcessPurchase(PurchaseEventArgs args)
 	{
-		string id = args.purchasedProduct.definition.id;
-		if (id.Equals("30gems", StringComparison.Ordinal))
-		{
-			PlayerData.Instance.SetGlobalShort("GEMS", (short)(PlayerData.Instance.GetGlobalShort("GEMS") + 30));
-		}
-		else if (id.Equals("60gems", StringComparison.Ordinal))
-		{
-			PlayerData.Instance.SetGlobalShort("GEMS", (short)(PlayerData.Instance.GetGlobalShort("GEMS") + 60));
-		}
-		else if (id.Equals("no_ads_subscr", StringComparison.Ordinal))
-		{
-			curr_subscription_status = subscription_status.SUBSCRIBED;
-		}
-		else if (id != "doCOMPANION" && id != "doMUTATE")
-		{
-			InAppPurchaseUtils.Instance.UnlockIfPermanent(id);
-		}
-		if (GetCurrSceneName() == "Game")
-		{
-			ShopControl.Instance.OnTransactionSucceed(id);
-		}
+		ShopControl.Instance.OnTransactionSucceed(args.purchasedProduct.definition.id);
 		return PurchaseProcessingResult.Complete;
 	}
 
 	public void OnPurchaseFailed(Product product, PurchaseFailureReason failureReason)
 	{
-		if (GetCurrSceneName() == "Game")
-		{
-			ShopControl.Instance.OnTransactionFailed();
-		}
+		ShopControl.Instance.OnTransactionFailed();
 	}
 
 	private string GetCurrSceneName()
@@ -202,34 +198,6 @@ public class InAppPurchaseControl : MonoBehaviour, IStoreListener
 
 	public void OnInitializeFailed(InitializationFailureReason error, string message)
 	{
-	}
-
-
-	public enum subscription_status
-	{
-		undetermined = 0,
-		SUBSCRIBED = 1,
-		NOT_SUBSCRIBED = 2
-	}
-
-
-	public string[] purchase_structs_ordering;
-
-
-	public bool fully_initialized;
-
-
-	public subscription_status curr_subscription_status;
-
-
-	public void Init()
-	{
-		StartCoroutine(InitializeUnityGamingServicesThenIAP());
-	}
-
-
-	public void EnableRemoveAds()
-	{
-		curr_subscription_status = subscription_status.SUBSCRIBED;
+		throw new NotImplementedException();
 	}
 }

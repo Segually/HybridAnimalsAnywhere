@@ -3,6 +3,10 @@ using UnityEngine;
 
 public class FastStart : MonoBehaviour
 {
+	private void Awake()
+	{
+		Application.targetFrameRate = 60;
+	}
 
 	private void Start()
 	{

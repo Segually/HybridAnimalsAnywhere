@@ -1,4 +1,4 @@
-*auto_version=5*
+*auto_version=3*
 *is_blank=true*
 
 [8,6] = Old Torch (rot 0)

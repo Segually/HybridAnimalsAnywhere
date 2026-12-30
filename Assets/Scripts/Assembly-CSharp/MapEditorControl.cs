@@ -1,6 +1,7 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
-public class MapEditorControl : MonoBehaviour
+public class MapEditorControl : MonoBehaviour, OrderedStart
 {
 	public static MapEditorControl Instance;
 
@@ -12,10 +13,23 @@ public class MapEditorControl : MonoBehaviour
 
 	private Vector3 move_direction;
 
+	public void Start_0()
+	{
+		if (Instance == null)
+		{
+			Instance = this;
+		}
+	}
+
+	public void Start_1()
+	{
+	}
+
 	public void OnEnterGame()
 	{
 		temp_player = new GameObject("TempPlayer");
 		temp_player.transform.position = editor_start_position;
+		ChunkControl.Instance.OverrideFollowObject(temp_player);
 	}
 
 	public void Update()
@@ -23,19 +37,19 @@ public class MapEditorControl : MonoBehaviour
 		if (editing_map)
 		{
 			move_direction = Vector3.zero;
-			if (GamepadInput.Instance.GetKey(KeyCode.W))
+			if (GamepadInput.Instance.GetKey(Key.W))
 			{
 				move_direction += new Vector3(-1f, 0f, 1f);
 			}
-			if (GamepadInput.Instance.GetKey(KeyCode.A))
+			if (GamepadInput.Instance.GetKey(Key.A))
 			{
 				move_direction += new Vector3(-1f, 0f, -1f);
 			}
-			if (GamepadInput.Instance.GetKey(KeyCode.S))
+			if (GamepadInput.Instance.GetKey(Key.S))
 			{
 				move_direction += new Vector3(1f, 0f, -1f);
 			}
-			if (GamepadInput.Instance.GetKey(KeyCode.D))
+			if (GamepadInput.Instance.GetKey(Key.D))
 			{
 				move_direction += new Vector3(1f, 0f, 1f);
 			}
@@ -49,10 +63,5 @@ public class MapEditorControl : MonoBehaviour
 			Transform transform = temp_player.transform;
 			transform.position = transform.position + move_direction.normalized * 0.15f;
 		}
-	}
-
-
-	public void Init()
-	{
 	}
 }

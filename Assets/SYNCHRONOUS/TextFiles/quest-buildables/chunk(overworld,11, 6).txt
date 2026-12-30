@@ -1,4 +1,4 @@
-*auto_version=2*
+*auto_version=1*
 *is_blank=true*
 *forced_biome=2*
 
@@ -39,7 +39,7 @@
 	model1_innerZ = *short* 7
 
 [5,9] = Tent (rot 0)
-	shack_id = *long* 9021
+	password = *string* DEV_LOCKED
 
 [7,9] = Dirt Path (rot 2)
 

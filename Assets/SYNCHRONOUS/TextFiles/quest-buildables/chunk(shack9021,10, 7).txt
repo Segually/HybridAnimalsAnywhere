@@ -1,4 +1,0 @@
-*auto_version=1*
-
-[9,3] = Torch (rot 2)
-

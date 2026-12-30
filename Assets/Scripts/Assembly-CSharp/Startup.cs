@@ -49,7 +49,7 @@ public class Startup : MonoBehaviour
 		StartCoroutine(AsyncGoToScene(scene_name));
 		if (Application.isEditor && Application.platform == RuntimePlatform.WindowsEditor)
 		{
-			CreatureMorpherUtils.GenerateCreatureLists();
+			CreatureMorpher.GenerateCreatureLists();
 			ZoneDataControl.GenerateNPCShackData();
 			LootControl.GenerateLootData();
 			AutoComplete.GenerateAutoCompleteLookupLists();

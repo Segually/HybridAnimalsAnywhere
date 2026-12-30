@@ -1,7 +1,8 @@
-*auto_version=34*
+*auto_version=22*
 
 [8,6] = Crate (rot 0)
 	password = *string* DEV_LOCKED
+	stamp = *string* Food Stamp
 
 [9,1] = Crate (rot 2)
 	password = *string* DEV_LOCKED
@@ -11,6 +12,8 @@
 
 [8,1] = Double Crate (rot 2)
 	password = *string* DEV_LOCKED
+
+[5,6] = Wood Rails (rot 3)
 
 [4,6] = Wood Rails (rot 3)
 
@@ -49,20 +52,4 @@
 	creature_B = *string* mouse
 	npc_icon = *string* Info_giver
 	npc_file = *string* HopSqueak
-
-[6,6] = Wood Rails (rot 3)
-
-[7,6] = Wood Rails (rot 3)
-
-[2,8] = Tall Stone Wall (rot 0)
-
-[2,9] = Palisade Wall (rot 0)
-
-[9,9] = Bouncy Floor (rot 0)
-
-[7,9] = Dirt Path (rot 0)
-
-[8,9] = Dirt Path (rot 0)
-
-[2,7] = Torch (rot 0)
 

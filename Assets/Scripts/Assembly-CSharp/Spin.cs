@@ -42,25 +42,23 @@ public class Spin : MonoBehaviour
 		}
 	}
 
-
-	private void Update()
+	private void FixedUpdate()
 	{
-		base.transform.localPosition = new Vector3(base.transform.localPosition.x, initY + scale * Mathf.Sin(Time.time * 3f) * 0.1f, base.transform.localPosition.z);
-		if (!Mathf.Approximately(0f, spinrate))
+		Transform t = base.transform;
+		Vector3 localPosition = base.transform.localPosition;
+		float y = initY + scale * Mathf.Sin(Time.time * 3f) * 0.1f;
+		t.localPosition = new Vector3(localPosition.x, y, base.transform.localPosition.z);
+		switch (spin_axis)
 		{
-			float angle = spinrate * (Time.deltaTime / Time.fixedDeltaTime);
-			if (spin_axis == axis.right)
-			{
-				base.transform.Rotate(Vector3.right, angle);
-			}
-			else if (spin_axis == axis.forward)
-			{
-				base.transform.Rotate(Vector3.forward, angle);
-			}
-			else if (spin_axis == axis.up)
-			{
-				base.transform.Rotate(Vector3.up, angle);
-			}
+		case axis.up:
+			base.transform.Rotate(Vector3.up, spinrate);
+			break;
+		case axis.forward:
+			base.transform.Rotate(Vector3.forward, spinrate);
+			break;
+		case axis.right:
+			base.transform.Rotate(Vector3.right, spinrate);
+			break;
 		}
 	}
 }

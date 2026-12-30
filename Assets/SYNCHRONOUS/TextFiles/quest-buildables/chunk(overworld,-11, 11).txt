@@ -1,4 +1,4 @@
-*auto_version=9*
+*auto_version=3*
 *is_blank=true*
 *forced_biome=6*
 
@@ -66,10 +66,4 @@
 	paint = *string* Storm Grey
 
 [7,6] = Rotting Stump (rot 2)
-
-[4,0] = Palisade Wall (rot 0)
-	paint = *string* Storm Grey
-
-[6,0] = Wooden Gate (rot 2)
-	paint = *string* Storm Grey
 

@@ -2,7 +2,6 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
-using TMPro;
 
 public class PaintingControl : MonoBehaviour
 {
@@ -101,13 +100,13 @@ public class PaintingControl : MonoBehaviour
 
 	public Image frame_2_button;
 
-	public TextMeshProUGUI speed_text;
+	public Text speed_text;
 
 	private int speed = 3;
 
-	public TMP_InputField input_save_title;
+	public InputField input_save_title;
 
-	public TMP_InputField input_save_description;
+	public InputField input_save_description;
 
 	private bool dev_frame_1_loaded;
 
@@ -171,7 +170,7 @@ public class PaintingControl : MonoBehaviour
 
 	public GameObject zoom_marker;
 
-	public TextMeshProUGUI zoom_Text;
+	public Text zoom_Text;
 
 	public RectTransform hue_slider;
 
@@ -231,11 +230,11 @@ public class PaintingControl : MonoBehaviour
 					{
 						array[i] = new Color(1f, 1f, 1f, 1f);
 					}
-					base_canvas_2_tex = SpriteCreateUtil.CreateTexture2D(n_horizontal_segs * 32, n_vertical_segs * 32, "painting_onion_skins_tex");
+					base_canvas_2_tex = new Texture2D(n_horizontal_segs * 32, n_vertical_segs * 32);
 					base_canvas_2_tex.filterMode = FilterMode.Point;
 					base_canvas_2_tex.SetPixels(array);
 					base_canvas_2_tex.Apply();
-					onion_skins_canvas.sprite = SpriteCreateUtil.CreateSpriteFromGeneratedTexture(base_canvas_2_tex, "painting_onion_skins_spr");
+					onion_skins_canvas.sprite = Sprite.Create(base_canvas_2_tex, new Rect(0f, 0f, n_horizontal_segs * 32, n_vertical_segs * 32), Vector2.zero);
 				}
 				Sprite sprite = base_canvas_img.sprite;
 				base_canvas_img.sprite = onion_skins_canvas.sprite;
@@ -367,7 +366,7 @@ public class PaintingControl : MonoBehaviour
 			PressOnionSkin();
 		}
 		FillWhite(ref base_canvas_1_tex);
-		base_canvas_img.sprite = SpriteCreateUtil.CreateSpriteFromGeneratedTexture(base_canvas_1_tex, "painting_base_canvas");
+		base_canvas_img.sprite = Sprite.Create(base_canvas_1_tex, new Rect(0f, 0f, n_horizontal_segs * 32, n_vertical_segs * 32), Vector2.zero);
 		base_canvas_2_tex = null;
 		onion_skins_canvas.sprite = null;
 		foreach (undo_canvas_struct undo_canvase in undo_canvases)
@@ -429,13 +428,13 @@ public class PaintingControl : MonoBehaviour
 				image.rectTransform.sizeDelta = new Vector2(num, num2);
 				segment_images[i, j] = image;
 				image.gameObject.transform.SetParent(workspace_segments_parent);
-				segment_textures[i, j] = SpriteCreateUtil.CreateTexture2D(32, 32, "painting_segment_tex");
+				segment_textures[i, j] = new Texture2D(32, 32);
 				segment_textures[i, j].filterMode = FilterMode.Point;
 				ClearWorkCanvas(i, j);
 			}
 		}
 		FillWhite(ref base_canvas_1_tex);
-		base_canvas_img.sprite = SpriteCreateUtil.CreateSpriteFromGeneratedTexture(base_canvas_1_tex, "painting_base_canvas");
+		base_canvas_img.sprite = Sprite.Create(base_canvas_1_tex, new Rect(0f, 0f, n_horizontal_segs * 32, n_vertical_segs * 32), Vector2.zero);
 		PressToolNib(1);
 		allow_input = false;
 		StartCoroutine(DelayedAllowInput());
@@ -451,7 +450,7 @@ public class PaintingControl : MonoBehaviour
 	private void OpenPaintingSelectScreen(string text)
 	{
 		WindowPrefabsControl.Instance.CreateScreen("INVENTORY-pickItem", WindowPrefabsControl.build_into_t.mini_window);
-		WindowPrefabsControl.Instance.GetText("INVENTORY-pickItem", "saveload_text").text = text;
+		WindowPrefabsControl.Instance.GetTextLegacy("INVENTORY-pickItem", "saveload_text").text = text;
 		inventory_ctr.Instance.LayOutInvSlots(false, false, inventory_ctr.slots_positionings.show_15_centered, false, inventory_ctr.Instance.NumPlayerPages(), false, "", inventory_ctr.fusion_button.hide);
 		inventory_ctr.Instance.RedrawInventorySlots();
 	}
@@ -552,7 +551,7 @@ public class PaintingControl : MonoBehaviour
 				Object.Destroy(base_canvas_1_tex);
 			}
 			base_canvas_1_tex = inventory_ctr.Instance.LoadPaintingFrame(item, "n_bytes_frame_1", "b1-");
-			base_canvas_img.sprite = SpriteCreateUtil.CreateSpriteFromGeneratedTexture(base_canvas_1_tex, "painting_base_canvas");
+			base_canvas_img.sprite = Sprite.Create(base_canvas_1_tex, new Rect(0f, 0f, base_canvas_1_tex.width, base_canvas_1_tex.height), new Vector2(0f, 0f));
 			if (speed == -1)
 			{
 				base_canvas_2_tex = null;
@@ -564,7 +563,7 @@ public class PaintingControl : MonoBehaviour
 				Object.Destroy(base_canvas_2_tex);
 			}
 			base_canvas_2_tex = inventory_ctr.Instance.LoadPaintingFrame(item, "n_bytes_frame_2", "b2-");
-			onion_skins_canvas.sprite = SpriteCreateUtil.CreateSpriteFromGeneratedTexture(base_canvas_2_tex, "painting_onion_skins");
+			onion_skins_canvas.sprite = Sprite.Create(base_canvas_2_tex, new Rect(0f, 0f, base_canvas_2_tex.width, base_canvas_2_tex.height), new Vector2(0f, 0f));
 			return;
 		}
 		if (base_canvas_2_tex != null)
@@ -606,11 +605,11 @@ public class PaintingControl : MonoBehaviour
 
 	private Sprite CloneDevSprite(Texture2D tex)
 	{
-		Texture2D texture2D = SpriteCreateUtil.CreateTexture2D(tex.width, tex.height, "painting_cloned_dev_tex");
+		Texture2D texture2D = new Texture2D(tex.width, tex.height);
 		texture2D.filterMode = FilterMode.Point;
 		texture2D.SetPixels(tex.GetPixels());
 		texture2D.Apply();
-		return SpriteCreateUtil.CreateSpriteFromGeneratedTexture(texture2D, "painting_cloned_dev_spr");
+		return Sprite.Create(texture2D, new Rect(0f, 0f, tex.width, tex.height), Vector2.zero);
 	}
 
 	private void OnDestroy()
@@ -707,7 +706,7 @@ public class PaintingControl : MonoBehaviour
 		{
 			array[i] = new Color(1f, 1f, 1f, 1f);
 		}
-		tex = SpriteCreateUtil.CreateTexture2D(n_horizontal_segs * 32, n_vertical_segs * 32, "painting_white_canvas_fill");
+		tex = new Texture2D(n_horizontal_segs * 32, n_vertical_segs * 32);
 		tex.filterMode = FilterMode.Point;
 		tex.SetPixels(array);
 		tex.Apply();
@@ -722,7 +721,7 @@ public class PaintingControl : MonoBehaviour
 		}
 		segment_textures[x, y].SetPixels(array);
 		segment_textures[x, y].Apply();
-		segment_images[x, y].sprite = SpriteCreateUtil.CreateSpriteFromGeneratedTexture(segment_textures[x, y], "painting_cleared_canvas");
+		segment_images[x, y].sprite = Sprite.Create(segment_textures[x, y], new Rect(0f, 0f, 32f, 32f), Vector2.zero);
 	}
 
 	private IEnumerator DelayedAllowInput()
@@ -800,7 +799,7 @@ public class PaintingControl : MonoBehaviour
 
 	private void RedrawHueSlider()
 	{
-		Texture2D texture2D = SpriteCreateUtil.CreateTexture2D(30, 1, "painting_hue_slider_tex");
+		Texture2D texture2D = new Texture2D(30, 1);
 		Color[] array = new Color[30];
 		for (int i = 0; i < 30; i++)
 		{
@@ -808,12 +807,12 @@ public class PaintingControl : MonoBehaviour
 		}
 		texture2D.SetPixels(array);
 		texture2D.Apply();
-		hue_slider.gameObject.GetComponent<Image>().sprite = SpriteCreateUtil.CreateSpriteFromGeneratedTexture(texture2D, "painting_hue_slider_spr");
+		hue_slider.gameObject.GetComponent<Image>().sprite = Sprite.Create(texture2D, new Rect(0f, 0f, 30f, 1f), new Vector2(0f, 0f));
 	}
 
 	private void RedrawSaturationValueSlider()
 	{
-		Texture2D texture2D = SpriteCreateUtil.CreateTexture2D(40, 15, "painting_sat_strip_tex");
+		Texture2D texture2D = new Texture2D(40, 15);
 		Color[] array = new Color[600];
 		for (int i = 0; i < 15; i++)
 		{
@@ -824,7 +823,7 @@ public class PaintingControl : MonoBehaviour
 		}
 		texture2D.SetPixels(array);
 		texture2D.Apply();
-		saturation_value_slider.gameObject.GetComponent<Image>().sprite = SpriteCreateUtil.CreateSpriteFromGeneratedTexture(texture2D, "painting_sat_strip_spr");
+		saturation_value_slider.gameObject.GetComponent<Image>().sprite = Sprite.Create(texture2D, new Rect(0f, 0f, 40f, 15f), new Vector2(0f, 0f));
 	}
 
 	public void PressHueSlider()
@@ -891,7 +890,7 @@ public class PaintingControl : MonoBehaviour
 			}
 			num7 += num5;
 		}
-		Texture2D texture2D = SpriteCreateUtil.CreateTexture2D(num5, num6, "painting_pen_tex");
+		Texture2D texture2D = new Texture2D(num5, num6);
 		texture2D.filterMode = FilterMode.Point;
 		texture2D.SetPixels(array);
 		texture2D.Apply();
@@ -953,14 +952,14 @@ public class PaintingControl : MonoBehaviour
 		gameObject.transform.localPosition = base_canvas_img.transform.localPosition;
 		gameObject.transform.localRotation = base_canvas_img.transform.localRotation;
 		gameObject.transform.localScale = base_canvas_img.transform.localScale;
-		Texture2D texture2D = SpriteCreateUtil.CreateTexture2D(n_horizontal_segs * 32, n_vertical_segs * 32, "painting_undo_canv_tex");
+		Texture2D texture2D = new Texture2D(n_horizontal_segs * 32, n_vertical_segs * 32);
 		texture2D.filterMode = FilterMode.Point;
 		texture2D.SetPixels(array);
 		texture2D.Apply();
 		undo_canvas_struct undo_canvas_struct = default(undo_canvas_struct);
 		undo_canvas_struct.image = gameObject.AddComponent<Image>();
 		undo_canvas_struct.image.rectTransform.sizeDelta = base_canvas_img.rectTransform.sizeDelta;
-		undo_canvas_struct.image.sprite = SpriteCreateUtil.CreateSpriteFromGeneratedTexture(texture2D, "painting_undo_canv_spr");
+		undo_canvas_struct.image.sprite = Sprite.Create(texture2D, new Rect(0f, 0f, n_horizontal_segs * 32, n_vertical_segs * 32), Vector2.zero);
 		undo_canvas_struct.tex = texture2D;
 		gameObject.transform.SetParent(undo_canvases_parent);
 		if (undo_canvases.Count < n_undos)
@@ -984,7 +983,7 @@ public class PaintingControl : MonoBehaviour
 		}
 		texture2D2.SetPixels(pixels3);
 		texture2D2.Apply();
-		base_canvas_img.sprite = SpriteCreateUtil.CreateSpriteFromGeneratedTexture(texture2D2, "painting_base_canv");
+		base_canvas_img.sprite = Sprite.Create(texture2D2, new Rect(0f, 0f, n_horizontal_segs * 32, n_vertical_segs * 32), Vector2.zero);
 		Object.Destroy(undo_canvases[0].image.gameObject);
 		for (int num2 = 0; num2 < undo_canvases.Count - 1; num2++)
 		{
@@ -1002,7 +1001,7 @@ public class PaintingControl : MonoBehaviour
 				return;
 			}
 			Vector2 vector = CalcMousePercent();
-			if (GamepadInput.Instance.GetLMBDown())
+			if (GamepadInput.Instance.GetMouseButtonDown())
 			{
 				prev_mouse_percent_x = vector.x;
 				prev_mouse_percent_y = vector.y;
@@ -1015,7 +1014,7 @@ public class PaintingControl : MonoBehaviour
 				{
 					return;
 				}
-				if (!GamepadInput.Instance.GetLMB())
+				if (!GamepadInput.Instance.GetMouseButton())
 				{
 					if (create_undo_canvas)
 					{
@@ -1033,7 +1032,7 @@ public class PaintingControl : MonoBehaviour
 			switch (prev_selected_tool_id)
 			{
 			case 5:
-				if (GamepadInput.Instance.GetLMBDown() && MouseWithinWorkArea() && zoom_undos.Count >= 1)
+				if (GamepadInput.Instance.GetMouseButtonDown() && MouseWithinWorkArea() && zoom_undos.Count >= 1)
 				{
 					zoom_undo zoom_undo = zoom_undos[zoom_undos.Count - 1];
 					onion_skins_canvas.transform.localPosition = zoom_undo.local_pos;
@@ -1057,7 +1056,7 @@ public class PaintingControl : MonoBehaviour
 				}
 				break;
 			case 6:
-				if (GamepadInput.Instance.GetLMBDown() && MouseWithinWorkArea() && zoom_undos.Count <= 4)
+				if (GamepadInput.Instance.GetMouseButtonDown() && MouseWithinWorkArea() && zoom_undos.Count <= 4)
 				{
 					zoom_undos.Add(new zoom_undo
 					{
@@ -1071,14 +1070,14 @@ public class PaintingControl : MonoBehaviour
 				}
 				break;
 			case 7:
-				if (GamepadInput.Instance.GetLMBDown() && MouseWithinWorkArea())
+				if (GamepadInput.Instance.GetMouseButtonDown() && MouseWithinWorkArea())
 				{
 					FloodFill();
 				}
 				break;
 			case 8:
 			{
-				if (!GamepadInput.Instance.GetLMBDown() || !MouseWithinWorkArea())
+				if (!GamepadInput.Instance.GetMouseButtonDown() || !MouseWithinWorkArea())
 				{
 					break;
 				}
@@ -1122,7 +1121,7 @@ public class PaintingControl : MonoBehaviour
 				slider_value_H = value;
 				RedrawSaturationValueSlider();
 				custom_col_swatch.color = HSVUtil.ConvertHsvToRgb(slider_value_H * 360f, slider_value_S, slider_value_V, 1f);
-				if (GamepadInput.Instance.GetLMBUp())
+				if (GamepadInput.Instance.GetMouseButtonUp())
 				{
 					is_clicking_hue_slider = false;
 				}
@@ -1138,7 +1137,7 @@ public class PaintingControl : MonoBehaviour
 				slider_value_S = value2;
 				slider_value_V = value3;
 				custom_col_swatch.color = HSVUtil.ConvertHsvToRgb(slider_value_H * 360f, value2, value3, 1f);
-				if (GamepadInput.Instance.GetLMBUp())
+				if (GamepadInput.Instance.GetMouseButtonUp())
 				{
 					is_clicking_satval_slider = false;
 				}
@@ -1327,7 +1326,7 @@ public class PaintingControl : MonoBehaviour
 		{
 			segment_textures[item2.Value.x, item2.Value.y].SetPixels(item2.Value.cols);
 			segment_textures[item2.Value.x, item2.Value.y].Apply();
-			segment_images[item2.Value.x, item2.Value.y].sprite = SpriteCreateUtil.CreateSpriteFromGeneratedTexture(segment_textures[item2.Value.x, item2.Value.y], "painting_partial_seg");
+			segment_images[item2.Value.x, item2.Value.y].sprite = Sprite.Create(segment_textures[item2.Value.x, item2.Value.y], new Rect(0f, 0f, 32f, 32f), Vector2.zero);
 		}
 		CreateUndoCanvasFromWorkArea();
 	}
@@ -1401,7 +1400,7 @@ public class PaintingControl : MonoBehaviour
 		{
 			segment_textures[item2.Value.x, item2.Value.y].SetPixels(item2.Value.cols);
 			segment_textures[item2.Value.x, item2.Value.y].Apply();
-			segment_images[item2.Value.x, item2.Value.y].sprite = SpriteCreateUtil.CreateSpriteFromGeneratedTexture(segment_textures[item2.Value.x, item2.Value.y], "painting_partial_segment");
+			segment_images[item2.Value.x, item2.Value.y].sprite = Sprite.Create(segment_textures[item2.Value.x, item2.Value.y], new Rect(0f, 0f, 32f, 32f), Vector2.zero);
 		}
 	}
 }

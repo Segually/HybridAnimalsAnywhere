@@ -102,8 +102,6 @@ car
 
 [Companion Egg]
 
-[Creative Mode]
-
 [Custom Teleporters]
 
 [Furniture Pack (Games)]

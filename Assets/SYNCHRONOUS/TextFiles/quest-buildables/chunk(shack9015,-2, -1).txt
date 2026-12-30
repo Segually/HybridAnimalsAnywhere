@@ -1,4 +1,4 @@
-*auto_version=36*
+*auto_version=34*
 
 [6,7] = Basic Rug (rot 2)
 	paint = *string* Basic Brown

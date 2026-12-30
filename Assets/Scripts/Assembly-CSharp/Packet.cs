@@ -15,52 +15,38 @@ public class Packet
 
 	public Packet(byte[] incoming_data)
 	{
-		this.incoming_data = incoming_data ?? Array.Empty<byte>();
+		this.incoming_data = incoming_data;
 	}
 
 	public Packet()
 	{
-		outgoing_data = new List<byte>(128);
+		outgoing_data = new List<byte>();
 	}
 
 	public void PutByte(byte B)
 	{
-		if (outgoing_data == null)
-		{
-			outgoing_data = new List<byte>(16);
-		}
 		outgoing_data.Add(B);
 	}
 
 	public void PutShort(short S)
 	{
-		if (outgoing_data == null)
-		{
-			outgoing_data = new List<byte>(16);
-		}
-		outgoing_data.Add((byte)S);
-		outgoing_data.Add((byte)(S >> 8));
+		byte[] bytes = BitConverter.GetBytes(S);
+		outgoing_data.Add(bytes[0]);
+		outgoing_data.Add(bytes[1]);
+	}
+
+	public void PutShort(float f)
+	{
+		PutShort((short)f);
 	}
 
 	public void PutString(string str)
 	{
-		if (outgoing_data == null)
-		{
-			outgoing_data = new List<byte>(16);
-		}
-		if (Startup.StringNullOrEmpty(str))
-		{
-			str = string.Empty;
-		}
-		byte[] bytes = Encoding.Unicode.GetBytes(str);
-		int num = bytes.Length;
-		if (num > 65535)
-		{
-			num = (((bytes[65533] & 0xFC) == 0xD8) ? 65532 : 65534);
-		}
-		outgoing_data.Add((byte)num);
-		outgoing_data.Add((byte)(num >> 8));
-		for (int i = 0; i < num; i++)
+		byte[] bytes = Encoding.Unicode.GetBytes(Startup.StringNullOrEmpty(str) ? "" : str);
+		byte[] bytes2 = BitConverter.GetBytes(bytes.Length);
+		outgoing_data.Add(bytes2[0]);
+		outgoing_data.Add(bytes2[1]);
+		for (int i = 0; i < bytes.Length; i++)
 		{
 			outgoing_data.Add(bytes[i]);
 		}
@@ -68,14 +54,11 @@ public class Packet
 
 	public void PutLong(int i)
 	{
-		if (outgoing_data == null)
-		{
-			outgoing_data = new List<byte>(16);
-		}
-		outgoing_data.Add((byte)i);
-		outgoing_data.Add((byte)(i >> 8));
-		outgoing_data.Add((byte)(i >> 16));
-		outgoing_data.Add((byte)(i >> 24));
+		byte[] bytes = BitConverter.GetBytes(i);
+		outgoing_data.Add(bytes[0]);
+		outgoing_data.Add(bytes[1]);
+		outgoing_data.Add(bytes[2]);
+		outgoing_data.Add(bytes[3]);
 	}
 
 	public byte GetByte()
@@ -84,11 +67,18 @@ public class Packet
 		{
 			return 0;
 		}
-		if (read_iterator + 1 > incoming_data.Length)
+		try
 		{
-			return MarkUnreadableAndDefault((byte)0);
+			byte result = incoming_data[read_iterator];
+			read_iterator++;
+			return result;
 		}
-		return incoming_data[read_iterator++];
+		catch (Exception ex)
+		{
+			unreadable = true;
+			Debug.Log("<color=#ff0000>PACKET ERROR </color> ... " + ex);
+			return 0;
+		}
 	}
 
 	public short GetShort()
@@ -97,45 +87,45 @@ public class Packet
 		{
 			return 0;
 		}
-		if (read_iterator + 2 > incoming_data.Length)
+		try
 		{
-			return MarkUnreadableAndDefault((short)0);
+			short result = BitConverter.ToInt16(incoming_data, read_iterator);
+			read_iterator += 2;
+			return result;
 		}
-		byte b = incoming_data[read_iterator++];
-		byte b2 = incoming_data[read_iterator++];
-		return (short)(b | (b2 << 8));
+		catch (Exception ex)
+		{
+			unreadable = true;
+			Debug.Log("<color=#ff0000>PACKET ERROR </color> ... " + ex);
+			return 0;
+		}
 	}
 
 	public string GetString()
 	{
+		string result = "";
 		if (unreadable)
 		{
-			return string.Empty;
-		}
-		int num = GetShort();
-		if (unreadable)
-		{
-			return string.Empty;
-		}
-		if (num < 0 || incoming_data == null || read_iterator + num > incoming_data.Length)
-		{
-			return MarkUnreadableAndDefault(string.Empty);
-		}
-		if (num == 0)
-		{
-			return string.Empty;
+			return result;
 		}
 		try
 		{
+			short num = BitConverter.ToInt16(incoming_data, read_iterator);
+			read_iterator += 2;
 			byte[] array = new byte[num];
-			Buffer.BlockCopy(incoming_data, read_iterator, array, 0, num);
-			read_iterator += num;
-			return Encoding.Unicode.GetString(array);
+			for (int i = 0; i < num; i++)
+			{
+				array[i] = incoming_data[read_iterator];
+				read_iterator++;
+			}
+			result = Encoding.Unicode.GetString(array);
+			return result;
 		}
 		catch (Exception ex)
 		{
-			Debug.Log("<color=#ff0000>PACKET STRING DECODE ERROR</color> ... " + ex);
-			return string.Empty;
+			unreadable = true;
+			Debug.Log("<color=#ff0000>PACKET ERROR </color> ... " + ex);
+			return result;
 		}
 	}
 
@@ -145,31 +135,22 @@ public class Packet
 		{
 			return 0;
 		}
-		if (read_iterator + 4 > incoming_data.Length)
+		try
 		{
-			return MarkUnreadableAndDefault(0);
+			int result = BitConverter.ToInt32(incoming_data, read_iterator);
+			read_iterator += 4;
+			return result;
 		}
-		byte b = incoming_data[read_iterator++];
-		byte b2 = incoming_data[read_iterator++];
-		byte b3 = incoming_data[read_iterator++];
-		byte b4 = incoming_data[read_iterator++];
-		return b | (b2 << 8) | (b3 << 16) | (b4 << 24);
+		catch (Exception ex)
+		{
+			unreadable = true;
+			Debug.Log("<color=#ff0000>PACKET ERROR </color> ... " + ex);
+			return 0;
+		}
 	}
 
 	public byte[] ToByteArray()
 	{
-		if (outgoing_data == null || outgoing_data.Count == 0)
-		{
-			return Array.Empty<byte>();
-		}
 		return outgoing_data.ToArray();
-	}
-
-
-	private T MarkUnreadableAndDefault<T>(T def)
-	{
-		unreadable = true;
-		Debug.Log("<color=#ff0000>PACKET ERROR</color> ... attempted to read beyond buffer.");
-		return def;
 	}
 }

@@ -42,20 +42,20 @@ public class Scrollable : MonoBehaviour
 
 	private void Update()
 	{
-		if (scrollwheel_releaseButtonTimeRemain > 0f && GamepadInput.Instance.GetLMBUp())
+		if (scrollwheel_releaseButtonTimeRemain > 0f && GamepadInput.Instance.GetMouseButtonUp())
 		{
 			on_succeed_click(attempt_click_index);
 			attempt_click_index = -1;
 			scrollwheel_releaseButtonTimeRemain = 0f;
 		}
 		Vector3 mousePosition = GamepadInput.Instance.GetMousePosition();
-		if (GamepadInput.Instance.GetLMBDown())
+		if (GamepadInput.Instance.GetMouseButtonDown())
 		{
 			scrollwheel_prevMouse = mousePosition;
 		}
-		if (GamepadInput.Instance.GetLMB())
+		if (GamepadInput.Instance.GetMouseButton())
 		{
-			float num = (mousePosition.y - scrollwheel_prevMouse.y) / GameplayGUIControl.Instance.canvas.scaleFactor / GameplayGUIControl.Instance.scaled_parent.transform.localScale.x;
+			float num = (mousePosition.y - scrollwheel_prevMouse.y) / FriendServerInterface.Instance.canvas.scaleFactor / FriendServerInterface.Instance.scaled_parent.transform.localScale.x;
 			scrollwheel_parent.transform.localPosition += new Vector3(0f, num, 0f);
 			ClampButtonParent(scrollwheel_parent);
 			scrollwheel_velocity = num;
@@ -71,7 +71,7 @@ public class Scrollable : MonoBehaviour
 		{
 			scrollwheel_releaseButtonTimeRemain -= 1f;
 		}
-		if (!GamepadInput.Instance.GetLMB())
+		if (!GamepadInput.Instance.GetMouseButton())
 		{
 			scrollwheel_parent.transform.localPosition += new Vector3(0f, scrollwheel_velocity, 0f);
 			scrollwheel_velocity *= 0.94f;

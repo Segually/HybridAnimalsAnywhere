@@ -1,4 +1,4 @@
-*auto_version=4*
+*auto_version=3*
 *is_blank=true*
 *forced_biome=2*
 
@@ -55,6 +55,3 @@
 [0,7] = Dirt Path (rot 1)
 
 [0,6] = Dirt Path (rot 1)
-
-[8,0] = Torch (rot 0)
-

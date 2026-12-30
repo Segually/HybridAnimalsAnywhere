@@ -1,3 +1,0 @@
-
-[5,9] = Crafting Table (rot 3)
-

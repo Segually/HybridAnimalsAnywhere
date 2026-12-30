@@ -1,4 +1,4 @@
-*auto_version=6*
+*auto_version=4*
 *is_blank=true*
 
 [9,3] = Dirt Path (rot 0)
@@ -61,6 +61,9 @@
 	shack_id = *long* 9128
 	paint = *string* Forest Green
 
+[0,5] = Anvil (rot 3)
+	paint = *string* Lumberjack
+
 [1,0] = DEBUG-npc (rot 3)
 	npc_file = *string* Traveller 250m
 	creature_A = *string* bear
@@ -71,6 +74,4 @@
 [0,4] = Dirt Path (rot 0)
 
 [2,5] = Dirt Path (rot 0)
-
-[0,5] = Ballistics Bench (rot 1)
 

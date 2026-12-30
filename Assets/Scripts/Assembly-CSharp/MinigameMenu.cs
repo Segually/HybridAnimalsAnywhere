@@ -1,6 +1,5 @@
 using UnityEngine;
 using UnityEngine.UI;
-using TMPro;
 
 public class MinigameMenu : MonoBehaviour
 {
@@ -25,7 +24,7 @@ public class MinigameMenu : MonoBehaviour
 
 	public static MinigameMenu Instance;
 
-	public TextMeshProUGUI loot_respawn_text;
+	public Text loot_respawn_text;
 
 	public GameObject menu_main;
 
@@ -49,7 +48,7 @@ public class MinigameMenu : MonoBehaviour
 
 	public ItemCountPair[] rewards = new ItemCountPair[0];
 
-	public TextMeshProUGUI notif_text;
+	public Text notif_text;
 
 	public CPU_difficulty curr_difficulty;
 
@@ -63,9 +62,9 @@ public class MinigameMenu : MonoBehaviour
 
 	public Image CPU_head;
 
-	public TextMeshProUGUI menu_header;
+	public Text menu_header;
 
-	public TextMeshProUGUI CPU_name;
+	public Text CPU_name;
 
 	public Sprite spr_gameguy_head;
 
@@ -152,11 +151,18 @@ public class MinigameMenu : MonoBehaviour
 	{
 		if (PoolGameControl.Instance != null)
 		{
+			if (GameServerConnector.Instance.FullyInGame())
+			{
+				ShowMenu(menu_type_t.wait_for_friends);
+			}
+			else
+			{
 				PopupControl.Instance.ShowMessage("To play with someone, you must be in the same world in Multiplayer");
+			}
 		}
 		else if (KaraokeControl.Instance != null)
 		{
-			PopupControl.Instance.ShowMessage("Not available yet!");
+			PopupControl.Instance.ShowMessage("Coming soon!");
 		}
 	}
 

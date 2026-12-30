@@ -5,7 +5,7 @@ public class MusicNote : MonoBehaviour
 {
 	private AudioSource source;
 
-	public CanvasGroup canvasgrp;
+	private CanvasGroup canvasgrp;
 
 	private bool die;
 
@@ -19,7 +19,7 @@ public class MusicNote : MonoBehaviour
 
 	public void VisuallyHide()
 	{
-		note_img.enabled = false;
+		GetComponent<Image>().enabled = false;
 	}
 
 	public void VisuallyShow()
@@ -27,13 +27,15 @@ public class MusicNote : MonoBehaviour
 		visually_shown = true;
 		if (WindowControl.Instance.ShouldRecreateOverheads() || WindowControl.Instance.curr_window == WindowControl.window_type_t.dialogue)
 		{
-			note_img.enabled = true;
+			GetComponent<Image>().enabled = true;
 			base.transform.SetParent(MobControl.Instance.gameObject.transform);
 			base.transform.SetAsFirstSibling();
 			base.transform.localRotation = Quaternion.identity;
-			base.transform.localScale = Vector3.one;
+			base.transform.localScale = Vector3.one * 0.25f;
 			base.transform.localPosition = Vector2.zero;
-			((RectTransform)base.transform).anchoredPosition = Vector2.one * 999f;
+			Vector2 vector = Vector2.one * 10f;
+			((RectTransform)base.transform).anchorMax = vector;
+			((RectTransform)base.transform).anchorMin = vector;
 		}
 		DoSpecialFunctionality();
 	}
@@ -42,13 +44,14 @@ public class MusicNote : MonoBehaviour
 	{
 		if (instrument_id == 15)
 		{
-			CameraAnglesControl.Instance.giant_shake_screen();
+			GameController.Instance.giant_shake_screen();
 		}
 	}
 
 	public void PlayNote(int key, int instrument_id, bool override_use_single, float delay_in_seconds)
 	{
 		source = GetComponent<AudioSource>();
+		canvasgrp = GetComponent<CanvasGroup>();
 		this.instrument_id = instrument_id;
 		dither = ((MusicBoxControl.Instance.instruments[instrument_id].override_dither != 0f) ? MusicBoxControl.Instance.instruments[instrument_id].override_dither : 0.1f);
 		if (MusicBoxControl.Instance.instruments[instrument_id].single_source || override_use_single)
@@ -238,7 +241,7 @@ public class MusicNote : MonoBehaviour
 		if (visually_shown)
 		{
 			position += Vector3.up * 0.005f;
-			MobControl.Instance.SnapOverheadGeneric((RectTransform)base.transform, position, 0f, true);
+			MobControl.Instance.SnapOverhead((RectTransform)base.transform, position);
 		}
 		if (die)
 		{
@@ -269,7 +272,4 @@ public class MusicNote : MonoBehaviour
 			MusicBoxControl.Instance.n_music_notes--;
 		}
 	}
-
-
-	public Image note_img;
 }

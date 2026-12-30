@@ -1,5 +1,7 @@
-*auto_version=18*
+*auto_version=17*
 *forced_biome=8*
+
+[4,9] = Dirt Path (rot 0)
 
 [9,9] = Dirt Path (rot 0)
 

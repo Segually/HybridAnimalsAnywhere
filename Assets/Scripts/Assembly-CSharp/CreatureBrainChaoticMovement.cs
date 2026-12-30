@@ -12,6 +12,10 @@ public class CreatureBrainChaoticMovement : MonoBehaviour, CreatureBrainInterfac
 
 	private Vector3 start_position;
 
+	public void CustomFixedUpdate()
+	{
+	}
+
 	public void Init()
 	{
 		start_position = base.transform.position;
@@ -23,6 +27,7 @@ public class CreatureBrainChaoticMovement : MonoBehaviour, CreatureBrainInterfac
 		SharedCreature component = GetComponent<SharedCreature>();
 		if (flag)
 		{
+			component.Deload(true);
 			UnityEngine.Object.Destroy(base.gameObject);
 		}
 		else
@@ -54,11 +59,6 @@ public class CreatureBrainChaoticMovement : MonoBehaviour, CreatureBrainInterfac
 	}
 
 	public void TriggerOnReachDesiredMoveAt()
-	{
-	}
-
-
-	public void TickBrain()
 	{
 	}
 }

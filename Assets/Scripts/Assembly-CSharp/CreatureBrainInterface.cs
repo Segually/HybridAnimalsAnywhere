@@ -13,6 +13,5 @@ public interface CreatureBrainInterface
 
 	void TriggerOnReachDesiredMoveAt();
 
-
-	void TickBrain();
+	void CustomFixedUpdate();
 }

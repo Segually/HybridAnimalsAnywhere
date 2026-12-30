@@ -1,4 +1,4 @@
-*auto_version=29*
+*auto_version=28*
 
 [6,1] = Oven (rot 3)
 
@@ -10,7 +10,6 @@
 	npc_icon = *string* Merchant
 	merchant_type = *string* Food
 	npc_file = *string* Jacques
-	voice = *string* pig
 
 [6,0] = Oven (rot 3)
 

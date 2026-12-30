@@ -1,7 +1,6 @@
 using System;
 using UnityEngine;
 using UnityEngine.UI;
-using TMPro;
 
 public class WindowControl : MonoBehaviour, OrderedStart
 {
@@ -25,12 +24,6 @@ public class WindowControl : MonoBehaviour, OrderedStart
 		public Color left_right_button_col;
 
 		public Color crafting_buttons_color;
-
-
-		public Sprite sprite;
-
-
-		public float pixels_per_unit_multiplier;
 	}
 
 	public enum tab
@@ -64,17 +57,12 @@ public class WindowControl : MonoBehaviour, OrderedStart
 		inventory_and_merchant = 9,
 		land_claim = 10,
 		lock_screen = 11,
-		edit_sign = 12,
-		edit_navpost = 13,
-		edit_merchant_sign = 14,
-		new_friends_list = 15,
-		report_object = 16,
-		vending_machine = 17,
-		battle_royale_start_splash = 18,
-		gift_receive = 19,
-		youtube_subscribe = 20,
-		play_styles = 21,
-		creative_mode = 22
+		edit_navpost = 12,
+		edit_merchant_sign = 13,
+		new_friends_list = 14,
+		report_object = 15,
+		vending_machine = 16,
+		battle_royale_start_splash = 17
 	}
 
 	public static WindowControl Instance;
@@ -91,9 +79,9 @@ public class WindowControl : MonoBehaviour, OrderedStart
 
 	public Image miniwindow_crafting_pageswitcher_R;
 
-	public TextMeshProUGUI miniwindow_header_L;
+	public Text miniwindow_header_L;
 
-	public TextMeshProUGUI miniwindow_header_R;
+	public Text miniwindow_header_R;
 
 	public Canvas gui_canvas;
 
@@ -122,12 +110,6 @@ public class WindowControl : MonoBehaviour, OrderedStart
 	{
 		layout_str = t;
 		miniwindow_layout miniwindowLayout = GetMiniwindowLayout(t);
-		if (default_miniwindow_backdrop_sprite == null)
-		{
-			default_miniwindow_backdrop_sprite = miniwindow_backdrop.sprite;
-		}
-		miniwindow_backdrop.sprite = ((miniwindowLayout.sprite != null) ? miniwindowLayout.sprite : default_miniwindow_backdrop_sprite);
-		miniwindow_backdrop.pixelsPerUnitMultiplier = ((miniwindowLayout.pixels_per_unit_multiplier <= 0f) ? 3.25f : miniwindowLayout.pixels_per_unit_multiplier);
 		miniwindow_backdrop.color = miniwindowLayout.background_col;
 		miniwindow_header_L.color = miniwindowLayout.header_L_col;
 		miniwindow_header_R.color = miniwindowLayout.header_R_col;
@@ -185,6 +167,9 @@ public class WindowControl : MonoBehaviour, OrderedStart
 		case miniwindow_type_t.teleport:
 			CustomTeleporterControl.Instance.OnLeftMiniwindowTabPressed(CustomTeleporterControl.Instance.curr_hardcoded_teleporters_page);
 			break;
+		case miniwindow_type_t.new_friends_list:
+			FriendServerInterface.Instance.ChangeFriendScreen(FriendServerInterface.friend_window_screen.friend_list);
+			break;
 		}
 	}
 
@@ -214,6 +199,9 @@ public class WindowControl : MonoBehaviour, OrderedStart
 			break;
 		case miniwindow_type_t.teleport:
 			CustomTeleporterControl.Instance.OnRightMiniwindowTabPressed();
+			break;
+		case miniwindow_type_t.new_friends_list:
+			FriendServerInterface.Instance.PressPubServerTab();
 			break;
 		}
 	}
@@ -247,6 +235,24 @@ public class WindowControl : MonoBehaviour, OrderedStart
 		return false;
 	}
 
+	public bool ImportantWindowsOpen()
+	{
+		switch (curr_miniwindow)
+		{
+		case miniwindow_type_t.inventory_and_crafting:
+		case miniwindow_type_t.musicbox:
+		case miniwindow_type_t.inventory_and_container:
+		case miniwindow_type_t.inventory_and_merchant:
+			return false;
+		default:
+			if (curr_miniwindow == miniwindow_type_t.none && curr_window == window_type_t.none && ConstructionControl.Instance.done_button_context == ConstructionControl.button_state.none && !PopupControl.Instance.popup_open && !QuestControl.Instance.doing_time_trial && BreedControl.Instance.state_t == BreedControl.state.none)
+			{
+				return GameController.Instance.level_up_animation_playing;
+			}
+			return true;
+		}
+	}
+
 	public void CloseAllWindows()
 	{
 		if (curr_window == window_type_t.none && curr_miniwindow == miniwindow_type_t.none && ConstructionControl.Instance.done_button_context == ConstructionControl.button_state.none)
@@ -263,7 +269,7 @@ public class WindowControl : MonoBehaviour, OrderedStart
 		}
 		if (curr_miniwindow != miniwindow_type_t.none)
 		{
-			CloseMiniwindow(true, true);
+			CloseMiniwindow(true);
 		}
 		else if (curr_window == window_type_t.dialogue || curr_window == window_type_t.perkmanage || curr_window == window_type_t.mutant_market || curr_window == window_type_t.pool_game || curr_window == window_type_t.karaoke_game)
 		{
@@ -348,10 +354,10 @@ public class WindowControl : MonoBehaviour, OrderedStart
 		{
 			return;
 		}
-		CloseMiniwindow(true, true);
+		CloseMiniwindow(true);
 	}
 
-	public void CloseMiniwindow(bool unpause_and_show_GUI, bool show_overheads)
+	public void CloseMiniwindow(bool unpause_and_show_GUI)
 	{
 		miniwindow_type_t miniwindow_type_t = curr_miniwindow;
 		OnCloseMiniwindow(miniwindow_type_t);
@@ -363,16 +369,13 @@ public class WindowControl : MonoBehaviour, OrderedStart
 		{
 			DialogueControl.Instance.ReEnterDialogue(inventory_ctr.Instance.enter_dialogue_on_close);
 			inventory_ctr.Instance.enter_dialogue_on_close = -1;
-			return;
 		}
-		if (show_overheads)
+		else if (unpause_and_show_GUI)
 		{
-			GameplayGUIControl.Instance.GiveAllOverheads();
-		}
-		if (unpause_and_show_GUI)
-		{
+			GameController.Instance.GiveAllOverheads();
 			GameplayGUIControl.Instance.ShowGameplayGui();
 			GameController.Instance.UNPAUSE_GAME();
+			GameController.Instance.ForgetInteractingElement();
 		}
 	}
 
@@ -432,6 +435,9 @@ public class WindowControl : MonoBehaviour, OrderedStart
 		case miniwindow_type_t.edit_merchant_sign:
 			WindowPrefabsControl.Instance.DestroyScreen("MERCHANT SIGN");
 			break;
+		case miniwindow_type_t.new_friends_list:
+			FriendServerInterface.Instance.OnCloseFriendScreen();
+			break;
 		case miniwindow_type_t.report_object:
 			WindowPrefabsControl.Instance.DestroyScreen("FRIENDS-report-finalize_obj");
 			WindowPrefabsControl.Instance.DestroyScreen("FRIENDS-report-doubleCheck-obj");
@@ -441,6 +447,7 @@ public class WindowControl : MonoBehaviour, OrderedStart
 			WindowPrefabsControl.Instance.DestroyScreen("VENDING MACHINE");
 			WindowPrefabsControl.Instance.DestroyScreen("INVENTORY-pickItem");
 			inventory_ctr.Instance.HideInventoryTab(false);
+			GameServerSender.Instance.SendReleaseInteractingObject();
 			break;
 		case miniwindow_type_t.battle_royale_start_splash:
 			WindowPrefabsControl.Instance.DestroyScreen("battle royale intro splash");
@@ -479,8 +486,8 @@ public class WindowControl : MonoBehaviour, OrderedStart
 		{
 			GameController.Instance.player.GetComponent<CreatureBrainLocalPlayer>().StopEverything();
 		}
-		MovementInteractionControl.Instance.HideTargetCircle();
-		GameplayGUIControl.Instance.DestroyAllOverheads();
+		GameController.Instance.HideTargetCircle();
+		GameController.Instance.DestroyAllOverheads();
 		GameplayGUIControl.Instance.HideGameplayGui();
 		MusicBoxControl.Instance.HideAllNotes();
 	}
@@ -519,18 +526,21 @@ public class WindowControl : MonoBehaviour, OrderedStart
 			flag = false;
 			break;
 		case window_type_t.pool_game:
+			GameServerSender.Instance.SendExitMinigame();
 			if (PoolGameControl.Instance != null && PoolGameControl.Instance.show_ad_on_close)
 			{
-				AdvertControl.Instance.TryAd(AdvertControl.ad_context.FORCED);
+				AdvertControl.Instance.TryShowInterstitialAd(AdvertControl.ad_context.FORCED);
 			}
+			GameServerSender.Instance.SendReleaseInteractingObject();
 			GameController.Instance.DestroyPoolScreen();
 			flag = true;
 			break;
 		case window_type_t.karaoke_game:
 			if (KaraokeControl.Instance != null && KaraokeControl.Instance.show_ad_on_close)
 			{
-				AdvertControl.Instance.TryAd(AdvertControl.ad_context.FORCED);
+				AdvertControl.Instance.TryShowInterstitialAd(AdvertControl.ad_context.FORCED);
 			}
+			GameServerSender.Instance.SendReleaseInteractingObject();
 			GameController.Instance.DestroyKaraokeScreens();
 			flag = true;
 			break;
@@ -543,42 +553,15 @@ public class WindowControl : MonoBehaviour, OrderedStart
 		curr_window = window_type_t.none;
 		if (flag)
 		{
-			GameplayGUIControl.Instance.GiveAllOverheads();
+			GameController.Instance.GiveAllOverheads();
 			GameplayGUIControl.Instance.ShowGameplayGui();
 			GameController.Instance.UNPAUSE_GAME();
+			GameController.Instance.ForgetInteractingElement();
 		}
 	}
 
-
-	private const float DEFAULT_MINIWINDOW_BACKDROP_PIXELS_PER_UNIT_MULTIPLIER = 3.25f;
-
-
-	private Sprite default_miniwindow_backdrop_sprite;
-
-
-	public GameObject overheads_folder;
-
-
-	public bool ScreenInUse()
+	public void TryShowAdOnLevelupScreenAppear()
 	{
-		if (PopupControl.Instance.popup_open || curr_miniwindow != miniwindow_type_t.none)
-		{
-			return true;
-		}
-		return curr_window != window_type_t.none;
-	}
-
-
-	public bool ImportantWindowIsOpen()
-	{
-		if (curr_miniwindow == miniwindow_type_t.inventory_and_crafting || curr_miniwindow == miniwindow_type_t.musicbox || curr_miniwindow == miniwindow_type_t.inventory_and_container || curr_miniwindow == miniwindow_type_t.inventory_and_merchant)
-		{
-			return false;
-		}
-		if (ScreenInUse() || ConstructionControl.Instance.done_button_context != ConstructionControl.button_state.none || QuestControl.Instance.doing_time_trial || BreedControl.Instance.state_t != BreedControl.state.none)
-		{
-			return true;
-		}
-		return GameController.Instance.level_up_animation_playing;
+		GameController.Instance.AttemptAdOnLevelup();
 	}
 }

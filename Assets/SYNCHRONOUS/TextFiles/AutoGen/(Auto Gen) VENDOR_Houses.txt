@@ -9,5 +9,4 @@
 [5000] Magic Bean
 [5000] Spooky Well
 [5146][paintable] Castle
-[6170][paintable] Underground Room (Auto Teleport)
 [27999] Personal Mine

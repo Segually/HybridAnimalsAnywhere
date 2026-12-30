@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using UnityEngine;
 
 public class SingleFile
 {
@@ -12,60 +11,33 @@ public class SingleFile
 
 	public void LoadFromBytes(byte[] bytes, bool skip_validator = false)
 	{
-		if (bytes == null || bytes.Length == 0)
+		Packet packet = new Packet(bytes);
+		packet.GetByte();
+		short num = packet.GetShort();
+		for (int i = 0; i < num; i++)
 		{
-			Debug.Log("<color=#ffcc00>FILE WARN</color> ... empty or null file bytes.");
-			return;
-		}
-		try
-		{
-			Packet packet = new Packet(bytes);
+			string file_segment = packet.GetString();
 			packet.GetByte();
-			short num = packet.GetShort();
-			if (num < 0)
+			for (int num2 = packet.GetLong(); num2 > 0; num2--)
 			{
-				Debug.Log("<color=#ff0000>FILE ERROR</color> ... negative segment count.");
-				return;
+				string key = packet.GetString();
+				short value = packet.GetShort();
+				SetShort(key, value, file_segment, true);
 			}
-			for (int i = 0; i < num; i++)
+			for (int num3 = packet.GetLong(); num3 > 0; num3--)
 			{
-				string file_segment = packet.GetString();
-				packet.GetByte();
-				if (string.IsNullOrEmpty(file_segment))
-				{
-					file_segment = "default";
-				}
-				Dictionary<string, object> values;
-				if (!file_segments.TryGetValue(file_segment, out values))
-				{
-					values = new Dictionary<string, object>(StringComparer.Ordinal);
-					file_segments[file_segment] = values;
-				}
-				for (int num2 = packet.GetLong(); num2 > 0; num2--)
-				{
-					string key = packet.GetString();
-					short value = packet.GetShort();
-					SetShort(key, value, file_segment, true);
-				}
-				for (int num3 = packet.GetLong(); num3 > 0; num3--)
-				{
-					string key2 = packet.GetString();
-					string value2 = packet.GetString();
-					SetString(key2, value2, file_segment, true);
-				}
-				for (int num4 = packet.GetLong(); num4 > 0; num4--)
-				{
-					string key3 = packet.GetString();
-					int value3 = packet.GetLong();
-					SetLong(key3, value3, file_segment, true);
-				}
+				string key2 = packet.GetString();
+				string value2 = packet.GetString();
+				SetString(key2, value2, file_segment, true);
 			}
-			packet.GetString();
+			for (int num4 = packet.GetLong(); num4 > 0; num4--)
+			{
+				string key3 = packet.GetString();
+				int value3 = packet.GetLong();
+				SetLong(key3, value3, file_segment, true);
+			}
 		}
-		catch (Exception ex)
-		{
-			Debug.Log("<color=#ff0000>FILE ERROR</color> ... " + ex);
-		}
+		packet.GetString();
 	}
 
 	public byte[] ToByteArray()
@@ -75,56 +47,53 @@ public class SingleFile
 		packet.PutShort((short)file_segments.Count);
 		foreach (KeyValuePair<string, Dictionary<string, object>> file_segment in file_segments)
 		{
-			packet.PutString(file_segment.Key ?? "default");
+			packet.PutString(file_segment.Key);
 			packet.PutByte(1);
-			List<KeyValuePair<string, short>> shorts = new List<KeyValuePair<string, short>>();
-			List<KeyValuePair<string, string>> strings = new List<KeyValuePair<string, string>>();
-			List<KeyValuePair<string, int>> longs = new List<KeyValuePair<string, int>>();
-			if (file_segment.Value != null)
+			Dictionary<string, short> dictionary = new Dictionary<string, short>();
+			Dictionary<string, string> dictionary2 = new Dictionary<string, string>();
+			Dictionary<string, int> dictionary3 = new Dictionary<string, int>();
+			foreach (KeyValuePair<string, object> item in file_segment.Value)
 			{
-				foreach (KeyValuePair<string, object> item in file_segment.Value)
+				if (item.Value == null)
 				{
-					if (item.Value == null || string.IsNullOrEmpty(item.Key))
+					continue;
+				}
+				if (item.Value.GetType() == typeof(short))
+				{
+					if ((short)item.Value != 0)
 					{
-						continue;
-					}
-					if (item.Value.GetType() == typeof(short))
-					{
-						if ((short)item.Value != 0)
-						{
-							shorts.Add(new KeyValuePair<string, short>(item.Key, (short)item.Value));
-						}
-					}
-					else if (item.Value.GetType() == typeof(string))
-					{
-						if (!Startup.StringNullOrWhitespace((string)item.Value))
-						{
-							strings.Add(new KeyValuePair<string, string>(item.Key, (string)item.Value));
-						}
-					}
-					else if (item.Value.GetType() == typeof(int) && (int)item.Value != 0)
-					{
-						longs.Add(new KeyValuePair<string, int>(item.Key, (int)item.Value));
+						dictionary.Add(item.Key, (short)item.Value);
 					}
 				}
+				else if (item.Value.GetType() == typeof(string))
+				{
+					if (!Startup.StringNullOrWhitespace((string)item.Value))
+					{
+						dictionary2.Add(item.Key, (string)item.Value);
+					}
+				}
+				else if (item.Value.GetType() == typeof(int) && (int)item.Value != 0)
+				{
+					dictionary3.Add(item.Key, (int)item.Value);
+				}
 			}
-			packet.PutLong(shorts.Count);
-			for (int i = 0; i < shorts.Count; i++)
+			packet.PutLong(dictionary.Count);
+			foreach (KeyValuePair<string, short> item2 in dictionary)
 			{
-				packet.PutString(shorts[i].Key);
-				packet.PutShort(shorts[i].Value);
+				packet.PutString(item2.Key);
+				packet.PutShort(item2.Value);
 			}
-			packet.PutLong(strings.Count);
-			for (int i = 0; i < strings.Count; i++)
+			packet.PutLong(dictionary2.Count);
+			foreach (KeyValuePair<string, string> item3 in dictionary2)
 			{
-				packet.PutString(strings[i].Key);
-				packet.PutString(strings[i].Value);
+				packet.PutString(item3.Key);
+				packet.PutString(item3.Value);
 			}
-			packet.PutLong(longs.Count);
-			for (int i = 0; i < longs.Count; i++)
+			packet.PutLong(dictionary3.Count);
+			foreach (KeyValuePair<string, int> item4 in dictionary3)
 			{
-				packet.PutString(longs[i].Key);
-				packet.PutLong(longs[i].Value);
+				packet.PutString(item4.Key);
+				packet.PutLong(item4.Value);
 			}
 		}
 		packet.PutString("");

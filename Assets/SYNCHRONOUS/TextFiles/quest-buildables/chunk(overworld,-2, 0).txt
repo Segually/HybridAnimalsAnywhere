@@ -1,4 +1,4 @@
-*auto_version=9*
+*auto_version=7*
 *is_blank=true*
 *forced_biome=0*
 
@@ -86,4 +86,5 @@
 [1,5] = Mossy Tree (rot 1)
 
 [1,6] = Spawner - Sticks (rot 1)
+
 

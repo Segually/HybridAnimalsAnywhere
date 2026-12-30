@@ -70,10 +70,9 @@
 [1,4] = Loot Basket (rot 2)
 	basket_id = *long* 9036
 
+[4,8] = Boss Chest (rot 1)
+	password = *string* DEV_LOCKED
+
 [7,5] = Flagpole (rot 2)
 	paint = *string* BANDIT_COMPL
-
-[4,8] = Boss Chest (rot 1)
-	basket_id = *long* 9037
-	password = *string* DEV_LOCKED
 

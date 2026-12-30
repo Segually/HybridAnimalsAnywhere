@@ -1,4 +1,3 @@
-using TMPro;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -45,6 +44,8 @@ public class ItemSprite : MonoBehaviour
 	private GameObject damage_indicator_obj;
 
 	private GameObject shield_indicator_obj;
+
+	private Texture2D custom_graphic_texture;
 
 	private bool raycast;
 
@@ -221,6 +222,10 @@ public class ItemSprite : MonoBehaviour
 		{
 			raycast = GetComponent<Image>().raycastTarget;
 			UnityEngine.Object.Destroy(GetComponent<Image>());
+		}
+		if (custom_graphic_texture != null)
+		{
+			UnityEngine.Object.Destroy(custom_graphic_texture);
 		}
 		if (model3d_generated_graphic_ != null)
 		{
@@ -410,32 +415,39 @@ public class ItemSprite : MonoBehaviour
 	{
 		if (item.item_name != "")
 		{
-			if (!UsesModel3DGraphic(item))
+			if (ResourceControl.Instance.GetStringFromItemFile(item.item_name, "show_model3d") != "true")
 			{
-				if (item.item_name == "Coins")
+				if (item.GetShort("custom_graphic_version") == 0)
 				{
-					CreateItemGraphic(null);
-					CreateLoading();
-					ResourceControl.Instance.AssignItemSprite(InventoryUtils.GetCoinSprite(count), item_graphic_.GetComponent<Image>(), DestroyLoading);
-				}
-				else if (item.item_name != "")
-				{
-					InventoryItem interacting_element_item = GameController.Instance.interacting_element_item;
-					if (slot_id == 11 && interacting_element_item.item_name == "Egg Fuser" && interacting_element_item.GetShort("started_fusion") == 1 && !interacting_element_item.HasActiveRespawn("fuser_spawn"))
-					{
-						CreateItemGraphic(null);
-						item_graphic_.GetComponent<Image>().sprite = inventory_ctr.Instance.spr_mystery_egg;
-					}
-					else
+					if (item.item_name == "Coins")
 					{
 						CreateItemGraphic(null);
 						CreateLoading();
-						ResourceControl.Instance.AssignItemSprite(inventory_ctr.Instance.GetItemSpritePath(item.item_name), item_graphic_.GetComponent<Image>(), DestroyLoading);
+						ResourceControl.Instance.AssignItemSprite(InventoryUtils.GetCoinSprite(count), item_graphic_.GetComponent<Image>(), DestroyLoading);
+					}
+					else if (item.item_name != "")
+					{
+						InventoryItem interacting_element_item = GameController.Instance.interacting_element_item;
+						if (slot_id == 11 && interacting_element_item.item_name == "Egg Fuser" && interacting_element_item.GetShort("started_fusion") == 1 && !interacting_element_item.HasActiveRespawn("fuser_spawn"))
+						{
+							CreateItemGraphic(null);
+							item_graphic_.GetComponent<Image>().sprite = inventory_ctr.Instance.spr_mystery_egg;
+						}
+						else
+						{
+							CreateItemGraphic(null);
+							CreateLoading();
+							ResourceControl.Instance.AssignItemSprite(inventory_ctr.Instance.GetItemSpritePath(item.item_name), item_graphic_.GetComponent<Image>(), DestroyLoading);
+						}
+					}
+					else
+					{
+						DestroyItemGraphic();
 					}
 				}
 				else
 				{
-					DestroyItemGraphic();
+					CreateItemGraphic(LoadCustomGraphic(item));
 				}
 			}
 			else
@@ -452,7 +464,11 @@ public class ItemSprite : MonoBehaviour
 			return;
 		}
 		Image component = item_graphic_.GetComponent<Image>();
-		if (item.item_name == "Egg")
+		if (item.GetShort("custom_graphic_version") != 0)
+		{
+			component.color = new Color(1f, 1f, 1f, 1f);
+		}
+		else if (item.item_name == "Egg")
 		{
 			Color color = (parameters.Contains(draw_param.COLOR_fusionGreen) ? inventory_ctr.Instance.fusion_inprogress_slot_color : ((!(item.GetString("egg_monster") != "")) ? new Color(1f, 1f, 1f, 1f) : MobControl.Instance.GetOverheadNameColor(item.GetString("egg_monster") + item.GetString("egg_monster"))));
 			component.color = new Color(color.r, color.g, color.b, parameters.Contains(draw_param.COLOR_unclickable) ? 0.3f : color.a);
@@ -501,7 +517,7 @@ public class ItemSprite : MonoBehaviour
 
 	private void ProcessModel3d(InventoryItem item, int count, List<draw_param> parameters)
 	{
-		if (item.item_name != "" && UsesModel3DGraphic(item))
+		if (item.item_name != "" && ResourceControl.Instance.GetStringFromItemFile(item.item_name, "show_model3d") == "true")
 		{
 			CreateModel3D();
 			CreateLoading();
@@ -539,8 +555,6 @@ public class ItemSprite : MonoBehaviour
 
 	private void ProcessCount(InventoryItem item, int count, List<draw_param> parameters)
 	{
-		string stringFromItemFile = ResourceControl.Instance.GetStringFromItemFile(item.item_name, "item_display_str");
-		bool flag2 = Startup.StringNullOrWhitespace(stringFromItemFile);
 		if (item.item_name != "" && !parameters.Contains(draw_param.COUNT_hide))
 		{
 			if (item.item_name == "Coins" || parameters.Contains(draw_param.COUNT_show0and1))
@@ -561,10 +575,6 @@ public class ItemSprite : MonoBehaviour
 				{
 					CreateCount("$" + string.Format("{0:n0}", MerchantControl.Instance.GetSellPrice(item) * count));
 				}
-			}
-			else if (!flag2)
-			{
-				CreateCount(stringFromItemFile);
 			}
 			else if (item.item_name == "Bonsai Tree")
 			{
@@ -595,7 +605,7 @@ public class ItemSprite : MonoBehaviour
 		{
 			return;
 		}
-		TextMeshProUGUI component = count_obj_.transform.Find("Text").GetComponent<TextMeshProUGUI>();
+		Text component = count_obj_.transform.Find("Text").GetComponent<Text>();
 		bool flag = item.item_name == "Coins";
 		if (flag || (!parameters.Contains(draw_param.COUNT_show0and1) && parameters.Contains(draw_param.COUNT_buyPrice)))
 		{
@@ -623,7 +633,7 @@ public class ItemSprite : MonoBehaviour
 				}
 				return;
 			}
-			if (flag2 && item.item_name == "Bonsai Tree")
+			if (item.item_name == "Bonsai Tree")
 			{
 				if (!parameters.Contains(draw_param.COLOR_unclickable))
 				{
@@ -707,7 +717,7 @@ public class ItemSprite : MonoBehaviour
 		}
 		if (requirement_ != null)
 		{
-			TextMeshProUGUI component = requirement_.transform.Find("Text").GetComponent<TextMeshProUGUI>();
+			Text component = requirement_.transform.Find("Text").GetComponent<Text>();
 			if (!parameters.Contains(draw_param.COLOR_unclickable))
 			{
 				component.color = new Color(0.76f, 0.76f, 0.76f, 1f);
@@ -721,7 +731,7 @@ public class ItemSprite : MonoBehaviour
 
 	private void ProcessOverlay(InventoryItem item, int count, List<draw_param> parameters)
 	{
-		if (item.item_name != "" && !UsesModel3DGraphic(item))
+		if (item.item_name != "" && ResourceControl.Instance.GetStringFromItemFile(item.item_name, "show_model3d") != "true")
 		{
 			if (item.item_name == "Egg")
 			{
@@ -956,7 +966,7 @@ public class ItemSprite : MonoBehaviour
 			count_obj_.transform.localRotation = Quaternion.identity;
 			count_obj_.transform.localScale = Vector3.one;
 		}
-		TextMeshProUGUI component = count_obj_.transform.Find("Text").GetComponent<TextMeshProUGUI>();
+		Text component = count_obj_.transform.Find("Text").GetComponent<Text>();
 		component.text = count_str;
 		float num = component.preferredWidth + 38f;
 		if (num > 157f)
@@ -976,7 +986,7 @@ public class ItemSprite : MonoBehaviour
 			damage_indicator_obj.transform.localRotation = Quaternion.identity;
 			damage_indicator_obj.transform.localScale = Vector3.one;
 		}
-		damage_indicator_obj.transform.Find("Text").GetComponent<TextMeshProUGUI>().text = "+" + damage_base;
+		damage_indicator_obj.transform.Find("Text").GetComponent<Text>().text = "+" + damage_base;
 	}
 
 	private void CreateShieldIndicator(float defense_base)
@@ -989,7 +999,7 @@ public class ItemSprite : MonoBehaviour
 			shield_indicator_obj.transform.localRotation = Quaternion.identity;
 			shield_indicator_obj.transform.localScale = Vector3.one;
 		}
-		shield_indicator_obj.transform.Find("Text").GetComponent<TextMeshProUGUI>().text = "+" + defense_base;
+		shield_indicator_obj.transform.Find("Text").GetComponent<Text>().text = "+" + defense_base;
 	}
 
 	private void CreateRequirement(string str)
@@ -1002,7 +1012,7 @@ public class ItemSprite : MonoBehaviour
 			requirement_.transform.localRotation = Quaternion.identity;
 			requirement_.transform.localScale = Vector3.one * 0.84f;
 		}
-		requirement_.transform.Find("Text").GetComponent<TextMeshProUGUI>().text = str;
+		requirement_.transform.Find("Text").GetComponent<Text>().text = str;
 	}
 
 	private void CreateOverlay(Sprite sprite, float scale)
@@ -1066,59 +1076,48 @@ public class ItemSprite : MonoBehaviour
 		}
 	}
 
+	private Sprite LoadCustomGraphic(InventoryItem item)
+	{
+		int @long = item.GetLong("n_img_bts");
+		byte[] array = new byte[@long];
+		int num = 0;
+		byte[] array2 = null;
+		int num2 = 0;
+		for (int i = 0; i < @long; i++)
+		{
+			if (array2 == null)
+			{
+				array2 = BitConverter.GetBytes(item.GetLong("ib" + num));
+			}
+			array[i] = array2[num2];
+			num2++;
+			if (num2 == 4)
+			{
+				num2 = 0;
+				array2 = null;
+				num++;
+			}
+		}
+		custom_graphic_texture = new Texture2D(128, 128);
+		custom_graphic_texture.LoadImage(array);
+		return Sprite.Create(custom_graphic_texture, new Rect(0f, 0f, custom_graphic_texture.width, custom_graphic_texture.height), Vector2.zero);
+	}
+
 	private void OnDestroy()
 	{
-		ReleaseScreenshot();
+		if (custom_graphic_texture != null)
+		{
+			UnityEngine.Object.Destroy(custom_graphic_texture);
+		}
 	}
 
-	public void Model3DScreenshotComplete(completed_item_screenshot completed_screenshot)
+	public void Model3DScreenshotComplete(Texture tex)
 	{
-		ReleaseScreenshot();
 		if (model3d_generated_graphic_ != null)
 		{
-			currently_assigned_screenshot = completed_screenshot;
-			model3d_generated_graphic_.GetComponent<RawImage>().texture = completed_screenshot.texture;
+			model3d_generated_graphic_.GetComponent<RawImage>().texture = tex;
 			model3d_generated_graphic_.GetComponent<RawImage>().enabled = true;
-			completed_screenshot.num_item_sprites_using++;
 		}
 		DestroyLoading();
-	}
-
-
-	private completed_item_screenshot currently_assigned_screenshot;
-
-
-	private void ReleaseScreenshot()
-	{
-		if (currently_assigned_screenshot != null)
-		{
-			currently_assigned_screenshot.num_item_sprites_using--;
-			currently_assigned_screenshot = null;
-		}
-	}
-
-
-	private bool UsesModel3DGraphic(InventoryItem item)
-	{
-		if (item.item_name == "")
-		{
-			return false;
-		}
-		if (ResourceControl.Instance.GetStringFromItemFile(item.item_name, "show_model3d") == "true")
-		{
-			return true;
-		}
-		return !Startup.StringNullOrWhitespace(ResourceControl.Instance.GetStringFromItemFile(item.item_name, "Copy3dModelEntirely"));
-	}
-
-
-	public void RedrawAsInventoryPlaceholder()
-	{
-		List<draw_param> list = new List<draw_param>();
-		list.Add(draw_param.BG_alwaysVisible);
-		list.Add(draw_param.COUNT_hide);
-		list.Add(draw_param.REQ_hide);
-		list.Add(draw_param.PREM_ignore);
-		Redraw(new InventoryItem(""), 0, list, -1);
 	}
 }
