@@ -2,6 +2,9 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Net.Sockets;
+#if UNITY_WEBGL && !UNITY_EDITOR
+using System.Runtime.InteropServices;
+#endif
 using System.Threading;
 using UnityEngine;
 
@@ -97,6 +100,38 @@ public class Connection
 	private SendQueue send_queue_LOW = new SendQueue(0);
 
 	private int max_bytes_per_skip;
+#if UNITY_WEBGL && !UNITY_EDITOR
+
+	private const int RELAY_OPEN = 2;
+
+	private const int RELAY_CLOSED = 3;
+
+	private const int MAX_UNSENT_BYTES = 256 * 1024;
+
+	private const float MAX_RECEIVE_SECONDS = 0.008f;
+
+	private int relay_id;
+
+	private int connect_attempt;
+
+	[DllImport("__Internal")]
+	private static extern int HA_RelayOpen(int role, string ip, int port);
+
+	[DllImport("__Internal")]
+	private static extern int HA_RelayState(int id);
+
+	[DllImport("__Internal")]
+	private static extern int HA_RelayReceive(int id, byte[] buffer, int length);
+
+	[DllImport("__Internal")]
+	private static extern void HA_RelaySend(int id, byte[] data, int length);
+
+	[DllImport("__Internal")]
+	private static extern int HA_RelayUnsent(int id);
+
+	[DllImport("__Internal")]
+	private static extern void HA_RelayClose(int id);
+#endif
 
 	public Connection(string ip_type, string ip, int port, parent_t parent, int max_kbps_send)
 	{
@@ -115,7 +150,12 @@ public class Connection
 
 	private void CloseSocket()
 	{
+#if UNITY_WEBGL && !UNITY_EDITOR
+		HA_RelayClose(relay_id);
+		relay_id = 0;
+#else
 		socket.Close();
+#endif
 		status = connection_status.not_connected;
 		socket = null;
 		received_data_lock.EnterWriteLock();
@@ -140,6 +180,7 @@ public class Connection
 
 	public connection_status GetStatus()
 	{
+#if !UNITY_WEBGL || UNITY_EDITOR
 		if (status == connection_status.connected)
 		{
 			if (socket != null && socket.Connected)
@@ -149,6 +190,7 @@ public class Connection
 			CloseSocket();
 			async_flag = flag.disconnected;
 		}
+#endif
 		return status;
 	}
 
@@ -158,6 +200,12 @@ public class Connection
 		{
 			return;
 		}
+#if UNITY_WEBGL && !UNITY_EDITOR
+		if (status == connection_status.connected)
+		{
+			return;
+		}
+#else
 		if (status == connection_status.connected && socket != null)
 		{
 			if (socket.Connected)
@@ -167,6 +215,7 @@ public class Connection
 			CloseSocket();
 			async_flag = flag.disconnected;
 		}
+#endif
 		status = connection_status.connecting;
 		already_shut_down_intentionally = false;
 		connectCoroutine = ConnectCoroutine();
@@ -175,6 +224,32 @@ public class Connection
 
 	private IEnumerator ConnectCoroutine()
 	{
+#if UNITY_WEBGL && !UNITY_EDITOR
+		int attempt = ++connect_attempt;
+		yield return new WaitForSeconds(0.25f);
+		if (status != connection_status.connecting || attempt != connect_attempt)
+		{
+			yield break;
+		}
+		relay_id = HA_RelayOpen((int)parent, ip, port & 0xFFFF);
+		for (int i = 0; i < 80 && HA_RelayState(relay_id) != RELAY_CLOSED; i++)
+		{
+			yield return new WaitForSeconds(0.1f);
+			if (status != connection_status.connecting || attempt != connect_attempt)
+			{
+				yield break;
+			}
+			if (HA_RelayState(relay_id) == RELAY_OPEN)
+			{
+				status = connection_status.connected;
+				async_flag = flag.connect_succeeded;
+				yield break;
+			}
+		}
+		CloseSocket();
+		async_flag = flag.connect_failed;
+	}
+#else
 		yield return new WaitForSeconds(0.25f);
 		socket = new Socket(ip_type == "ipv6" ? AddressFamily.InterNetworkV6 : AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
 		socket.BeginConnect(ip, port, ConnectCallback, null);
@@ -204,6 +279,7 @@ public class Connection
 		socket.NoDelay = true;
 		socket.BeginReceive(receive_buffer, 0, 2, SocketFlags.None, ReadCallback, null);
 	}
+#endif
 
 	public void FixedUpdate()
 	{
@@ -250,15 +326,89 @@ public class Connection
 
 	private void FixedUpdateSend()
 	{
+#if UNITY_WEBGL && !UNITY_EDITOR
+		bytes_sent_this_recursion = 0;
+		do
+		{
+			if (HA_RelayUnsent(relay_id) > MAX_UNSENT_BYTES) break;
+			currently_in_recursive_send = false;
+			ProcessSendQueues();
+		}
+		while (currently_in_recursive_send && bytes_sent_this_recursion < max_bytes_per_skip);
+		currently_in_recursive_send = false;
+#else
 		if (!currently_in_recursive_send)
 		{
 			bytes_sent_this_recursion = 0;
 			ProcessSendQueues();
 		}
+#endif
 	}
 
 	private void FixedUpdateReceive()
 	{
+#if UNITY_WEBGL && !UNITY_EDITOR
+		// Large chunks are spread over several updates so they don't freeze the game.
+		float stop_at = Time.realtimeSinceStartup + MAX_RECEIVE_SECONDS;
+		while (status == connection_status.connected && async_flag != flag.please_disconnect && Time.realtimeSinceStartup < stop_at)
+		{
+			if (!TryReadFrame())
+			{
+				if (HA_RelayState(relay_id) == RELAY_CLOSED)
+				{
+					CloseSocket();
+					async_flag = flag.disconnected;
+				}
+				return;
+			}
+			for (int i = 0; i < received_data.Count; i++)
+			{
+				Packet incoming = received_data[i];
+				if (parent == parent_t.FriendServerBackend) FriendServerReceiver.Instance.OnReceive(incoming);
+				else if (parent == parent_t.GameServerBackend) GameServerReceiver.Instance.OnReceive(incoming);
+				else if (parent == parent_t.PingController) PingController.Instance.OnReceive(incoming, this);
+			}
+			received_data.Clear();
+		}
+	}
+
+	private bool TryReadFrame()
+	{
+		if (receive_packet_len == -1)
+		{
+			if (HA_RelayReceive(relay_id, receive_buffer, 2) == 0) return false;
+			receive_packet_len = BitConverter.ToInt16(receive_buffer, 0) - 2;
+			if (receive_packet_len > receive_buffer.Length) receive_buffer = new byte[receive_packet_len];
+		}
+		if (receive_packet_len > 0)
+		{
+			if (HA_RelayReceive(relay_id, receive_buffer, receive_packet_len) == 0) return false;
+			if (IsFrameValid(receive_packet_len))
+			{
+				receive_packet_len = -1;
+				ProcessReceive(null);
+				return true;
+			}
+		}
+		// Reading past a damaged frame would crash the game, so end the connection instead.
+		HA_RelayClose(relay_id);
+		return false;
+	}
+
+	private bool IsFrameValid(int length)
+	{
+		int curr_i = 1;
+		for (int i = 0; i < receive_buffer[0]; i++)
+		{
+			if (length - curr_i < 6 || receive_buffer[curr_i] > 3) return false;
+			int n_read = BitConverter.ToInt32(receive_buffer, curr_i + 2);
+			curr_i += 6;
+			if (n_read < 0 || n_read > length - curr_i) return false;
+			curr_i += n_read;
+		}
+		return true;
+	}
+#else
 		received_data_lock.EnterReadLock();
 		int count = received_data.Count;
 		received_data_lock.ExitReadLock();
@@ -316,6 +466,7 @@ public class Connection
 			}
 		}
 	}
+#endif
 
 	public ReceiveQueue IdToReceiveQueue(byte stream_id)
 	{
@@ -391,7 +542,12 @@ public class Connection
 		send_buffer = new byte[curr_i];
 		Array.Copy(to_send, send_buffer, curr_i);
 		send_buffer_iterator = 0;
+#if UNITY_WEBGL && !UNITY_EDITOR
+		HA_RelaySend(relay_id, send_buffer, send_buffer.Length);
+		bytes_sent_this_recursion += send_buffer.Length;
+#else
 		socket.BeginSend(send_buffer, 0, send_buffer.Length, SocketFlags.None, OnSendComplete, null);
+#endif
 	}
 
 	public void Send(Packet outgoing, priority send_priority = priority.DEFAULT)
@@ -405,6 +561,7 @@ public class Connection
 		}
 	}
 
+#if !UNITY_WEBGL || UNITY_EDITOR
 	private void OnSendComplete(IAsyncResult iar)
 	{
 		OnSendComplete2(socket.EndSend(iar));
@@ -430,4 +587,5 @@ public class Connection
 			socket.BeginSend(send_buffer, send_buffer_iterator, send_buffer.Length - send_buffer_iterator, SocketFlags.None, OnSendComplete, null);
 		}
 	}
+#endif
 }

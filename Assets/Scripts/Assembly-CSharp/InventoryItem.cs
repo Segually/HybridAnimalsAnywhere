@@ -360,19 +360,31 @@ public class InventoryItem
 		int count = incoming.GetShort();
 		for (int i = 0; i < count; i++)
 		{
+#if UNITY_WEBGL && !UNITY_EDITOR
+			string key = incoming.GetKey();
+#else
 			string key = incoming.GetString();
+#endif
 			item.data[key] = incoming.GetShort();
 		}
 		count = incoming.GetShort();
 		for (int i = 0; i < count; i++)
 		{
+#if UNITY_WEBGL && !UNITY_EDITOR
+			string key = incoming.GetKey();
+#else
 			string key = incoming.GetString();
+#endif
 			item.data[key] = incoming.GetString();
 		}
 		count = incoming.GetShort();
 		for (int i = 0; i < count; i++)
 		{
+#if UNITY_WEBGL && !UNITY_EDITOR
+			string key = incoming.GetKey();
+#else
 			string key = incoming.GetString();
+#endif
 			item.data[key] = incoming.GetLong();
 		}
 		return item;

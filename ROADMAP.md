@@ -10,19 +10,9 @@ The project currently uses Unity 2021.3.45f1, the engine version the original ga
 - **Requirement:** the game should look and play the same as it does on 2021.3.
 - **How:** the upgrade happens on its own branch and is only merged once it matches the 2021.3 version. It affects every platform, so all supported platforms need to be checked.
 
-## Multiplayer in the browser
+## Faster packed items in the browser
 
-Multiplayer doesn't work in the browser yet and can crash the game. Browsers can't open the direct network connections the original game uses, so they need a relay server in between. It's planned in two steps.
-
-### Step 1: Relay server
-
-A small relay, written in Rust, that passes the game's original packets between browsers and the game's servers.
-
-- Supports friends' worlds, public servers, invites and hosting.
-- Each player can only connect to the friend server and to addresses it has just sent them, such as when joining a world.
-- Large chunks pass straight through. A slow browser is paused, not disconnected.
-
-### Step 2: Faster packed items
+Multiplayer in the browser works through the [relay server](Server/README.md). This is the next step for it.
 
 "Packed items" are items that carry their own icon, texture and mesh. The game sends them as thousands of small values, so a few of them can make a chunk larger than 1 MB. Browsers would load those parts separately instead:
 

@@ -4,7 +4,7 @@ using UnityEditor.AddressableAssets.Settings;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 
-// Unity -batchmode -nographics -projectPath . -buildTarget WebGL -executeMethod WebGLBuild.Build
+// Unity -batchmode -nographics -quit -projectPath . -buildTarget WebGL -executeMethod WebGLBuild.Build
 // Use WebGLBuild.BuildFastTest instead for a quick, unoptimized build.
 public static class WebGLBuild
 {

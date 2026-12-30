@@ -1,0 +1,27 @@
+# Optional. Second line of defence behind the relay's own checks: only affects the ha-relay user.
+# "table" then "delete" makes it safe to load again without touching other rules.
+table inet ha_relay
+delete table inet ha_relay
+
+table inet ha_relay {
+    chain output {
+        type filter hook output priority 0; policy accept;
+        # Must match the relay's user, not exclude the others: packets from the system
+        # itself have no user, and would otherwise end up in the rules below.
+        meta skuid "ha-relay" jump relay
+    }
+
+    chain relay {
+        # Answers to nginx, and DNS lookups.
+        ct state established,related accept
+        udp dport 53 accept
+        tcp dport 53 accept
+
+        # No mail or other system services, and nothing on this server or private networks.
+        meta l4proto != tcp reject
+        tcp dport 0-1023 reject
+        fib daddr type local reject
+        ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } reject
+        ip6 daddr { ::1/128, fc00::/7, fe80::/10 } reject
+    }
+}

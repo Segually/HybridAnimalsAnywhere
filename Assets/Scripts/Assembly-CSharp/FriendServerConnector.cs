@@ -37,6 +37,9 @@ public class FriendServerConnector : MonoBehaviour, OrderedStart
 	{
 		if (friend_server_connection == null)
 		{
+#if UNITY_WEBGL && !UNITY_EDITOR
+			friend_server_connection = new Connection("ipv4", "hamp.erisws.com", 7002, Connection.parent_t.FriendServerBackend, 25);
+#else
 			string globalString = PlayerData.Instance.GetGlobalString("connect_to");
 			if (!Startup.StringNullOrEmpty(globalString) && globalString == "custom")
 			{
@@ -62,6 +65,7 @@ public class FriendServerConnector : MonoBehaviour, OrderedStart
 			{
 				friend_server_connection = new Connection("ipv4", "104.45.198.157", 7002, Connection.parent_t.FriendServerBackend, 25);
 			}
+#endif
 		}
 		if (!Startup.StringNullOrEmpty(PlayerData.Instance.GetGlobalString("username_lower")) && PlayerData.Instance.GetGlobalShort("has_friends") != 0 && PlayerData.Instance.GetGlobalShort("n_wasted_autologins") < 10)
 		{

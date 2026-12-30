@@ -1,0 +1,100 @@
+use std::{collections::HashSet, env, net::IpAddr, str::FromStr, time::Duration};
+
+pub struct Config {
+    pub listen: String,
+    /// `host:port`, looked up again for every connection.
+    pub friend_server: String,
+    pub allowed_origins: HashSet<String>,
+    /// Addresses the relay must never connect to, such as its own public IPs.
+    pub blocked_ips: HashSet<IpAddr>,
+    pub max_connections: usize,
+    pub max_connections_per_ip: usize,
+    pub handshake_timeout: Duration,
+    pub connect_timeout: Duration,
+    /// How long an address sent by the friend server stays usable.
+    pub grant_lifetime: Duration,
+    /// Close connections that haven't answered a ping for this long.
+    pub dead_after: Duration,
+    /// Stop reading from the game server while this much is unprocessed by the browser.
+    pub window_bytes: usize,
+    /// Tests only: there is deliberately no environment variable for this.
+    pub allow_private_addresses: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            listen: "127.0.0.1:8002".into(),
+            friend_server: "hamp.erisws.com:7002".into(),
+            allowed_origins: ["http://localhost:8001", "http://127.0.0.1:8001"]
+                .map(String::from)
+                .into(),
+            blocked_ips: HashSet::new(),
+            max_connections: 600,
+            max_connections_per_ip: 32,
+            handshake_timeout: Duration::from_secs(10),
+            connect_timeout: Duration::from_secs(7),
+            grant_lifetime: Duration::from_secs(60),
+            dead_after: Duration::from_secs(120),
+            window_bytes: 512 * 1024,
+            allow_private_addresses: false,
+        }
+    }
+}
+
+impl Config {
+    pub fn from_env() -> Result<Self, String> {
+        let mut c = Self::default();
+        set(&mut c.listen, "HA_RELAY_LISTEN")?;
+        set(&mut c.friend_server, "HA_RELAY_FRIEND_SERVER")?;
+        set_list(&mut c.allowed_origins, "HA_RELAY_ORIGINS")?;
+        set_list(&mut c.blocked_ips, "HA_RELAY_BLOCKED_IPS")?;
+        set(&mut c.max_connections, "HA_RELAY_MAX_CONNECTIONS")?;
+        set(
+            &mut c.max_connections_per_ip,
+            "HA_RELAY_MAX_CONNECTIONS_PER_IP",
+        )?;
+        set_seconds(&mut c.handshake_timeout, "HA_RELAY_HANDSHAKE_TIMEOUT")?;
+        set_seconds(&mut c.connect_timeout, "HA_RELAY_CONNECT_TIMEOUT")?;
+        set_seconds(&mut c.grant_lifetime, "HA_RELAY_GRANT_LIFETIME")?;
+        set_seconds(&mut c.dead_after, "HA_RELAY_DEAD_AFTER")?;
+        Ok(c)
+    }
+}
+
+fn read<T: FromStr>(name: &str, text: &str) -> Result<T, String> {
+    text.trim()
+        .parse()
+        .map_err(|_| format!("{name}: invalid value {text:?}"))
+}
+
+fn set<T: FromStr>(target: &mut T, name: &str) -> Result<(), String> {
+    if let Ok(text) = env::var(name) {
+        *target = read(name, &text)?;
+    }
+    Ok(())
+}
+
+fn set_seconds(target: &mut Duration, name: &str) -> Result<(), String> {
+    let mut seconds = target.as_secs();
+    set(&mut seconds, name)?;
+    if seconds == 0 {
+        return Err(format!("{name}: must be at least 1"));
+    }
+    *target = Duration::from_secs(seconds);
+    Ok(())
+}
+
+fn set_list<T: FromStr + Eq + std::hash::Hash>(
+    target: &mut HashSet<T>,
+    name: &str,
+) -> Result<(), String> {
+    if let Ok(text) = env::var(name) {
+        *target = text
+            .split(',')
+            .filter(|part| !part.trim().is_empty())
+            .map(|part| read(name, part))
+            .collect::<Result<_, _>>()?;
+    }
+    Ok(())
+}

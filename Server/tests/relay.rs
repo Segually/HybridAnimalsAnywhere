@@ -1,0 +1,396 @@
+//! Runs the real relay between fake browsers and fake game servers.
+
+use std::{net::SocketAddr, sync::Arc, time::Duration};
+
+use futures_util::{SinkExt, StreamExt};
+use ha_relay::{config::Config, session};
+use serde_json::{Value, json};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    time::{sleep, timeout},
+};
+use tokio_tungstenite::{
+    WebSocketStream, client_async,
+    tungstenite::{Message, client::IntoClientRequest},
+};
+
+const ORIGIN: &str = "http://localhost:8001";
+type Browser = WebSocketStream<TcpStream>;
+
+async fn listen() -> (TcpListener, SocketAddr) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    (listener, address)
+}
+
+async fn start(friend: SocketAddr, change: impl FnOnce(&mut Config)) -> SocketAddr {
+    let mut config = Config {
+        friend_server: friend.to_string(),
+        allow_private_addresses: true,
+        ..Config::default()
+    };
+    change(&mut config);
+    let (listener, address) = listen().await;
+    tokio::spawn(session::serve(listener, Arc::new(config)));
+    address
+}
+
+async fn open(relay: SocketAddr, origin: &str, real_ip: &str) -> Option<Browser> {
+    let mut request = format!("ws://{relay}/relay").into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("origin", origin.parse().unwrap());
+    request
+        .headers_mut()
+        .insert("x-real-ip", real_ip.parse().unwrap());
+    let stream = TcpStream::connect(relay).await.unwrap();
+    client_async(request, stream).await.ok().map(|(ws, _)| ws)
+}
+
+async fn hello(relay: SocketAddr, hello: Value) -> (Browser, Value) {
+    let mut ws = open(relay, ORIGIN, "1.2.3.4").await.unwrap();
+    ws.send(Message::text(hello.to_string())).await.unwrap();
+    let Message::Text(reply) = ws.next().await.unwrap().unwrap() else {
+        panic!()
+    };
+    (ws, serde_json::from_str(&reply).unwrap())
+}
+
+async fn friend(relay: SocketAddr) -> (Browser, String) {
+    let (ws, reply) = hello(relay, json!({ "v": 1, "role": "friend" })).await;
+    assert_eq!(reply["type"], "ready");
+    (ws, reply["session"].as_str().unwrap().into())
+}
+
+async fn game(relay: SocketAddr, role: &str, to: SocketAddr, session: &str) -> (Browser, Value) {
+    let ip = to.ip().to_string();
+    let request = json!({ "v": 1, "role": role, "ip": ip, "port": to.port(), "session": session });
+    hello(relay, request).await
+}
+
+fn join_info(to: SocketAddr) -> Vec<u8> {
+    let mut m = vec![37];
+    for s in ["World", "code", &to.ip().to_string(), "ipv4"] {
+        let bytes: Vec<u8> = s.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        m.extend((bytes.len() as i16).to_le_bytes());
+        m.extend(bytes);
+    }
+    m.extend(to.port().to_le_bytes());
+    m.push(0);
+    let mut frame = ((m.len() + 9) as i16).to_le_bytes().to_vec();
+    frame.extend([1, 1, 3]);
+    frame.extend((m.len() as i32).to_le_bytes());
+    frame.extend(m);
+    frame
+}
+
+/// A friend server that sends every player the same bytes and then stays connected.
+fn friend_server(listener: TcpListener, data: Vec<u8>) {
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let data = data.clone();
+            tokio::spawn(async move {
+                stream.write_all(&data).await.unwrap();
+                let _ = stream.read_to_end(&mut Vec::new()).await;
+            });
+        }
+    });
+}
+
+async fn receive(ws: &mut Browser, wanted: usize, report: bool) -> Vec<u8> {
+    let mut all = Vec::new();
+    while all.len() < wanted {
+        match ws
+            .next()
+            .await
+            .expect("closed early")
+            .expect("failed early")
+        {
+            Message::Binary(data) => {
+                all.extend_from_slice(&data);
+                if report {
+                    ws.send(Message::text(data.len().to_string()))
+                        .await
+                        .unwrap();
+                }
+            }
+            Message::Close(_) => panic!("closed early"),
+            _ => {}
+        }
+    }
+    all
+}
+
+fn pattern(length: usize) -> Vec<u8> {
+    (0..length).map(|i| (i * 31 + i / 251) as u8).collect()
+}
+
+#[tokio::test]
+async fn large_chunks_arrive_unchanged_both_ways() {
+    let (friend_listener, friend_address) = listen().await;
+    let (game_listener, game_address) = listen().await;
+    friend_server(friend_listener, join_info(game_address));
+    let relay = start(friend_address, |_| {}).await;
+
+    let (mut f, session) = friend(relay).await;
+    let expected = join_info(game_address);
+    assert_eq!(receive(&mut f, expected.len(), true).await, expected);
+
+    let (mut g, reply) = game(relay, "game", game_address, &session).await;
+    assert_eq!(reply["type"], "ready");
+    let (mut server, _) = game_listener.accept().await.unwrap();
+
+    let chunk = pattern(5 * 1024 * 1024);
+    let sent = chunk.clone();
+    let server = tokio::spawn(async move {
+        server.write_all(&sent).await.unwrap();
+        let mut back = vec![0; sent.len()];
+        server.read_exact(&mut back).await.unwrap();
+        // Losing the friend server must not end the game.
+        assert_eq!(server.read_u8().await.unwrap(), 9);
+        server.write_all(b"last words").await.unwrap();
+        back
+    });
+    assert!(receive(&mut g, chunk.len(), true).await == chunk);
+    for part in chunk.chunks(8192) {
+        g.send(Message::binary(part.to_vec())).await.unwrap();
+    }
+    f.close(None).await.unwrap();
+    while let Some(Ok(_)) = f.next().await {}
+    sleep(Duration::from_millis(100)).await;
+    g.send(Message::binary(vec![9])).await.unwrap();
+    assert!(server.await.unwrap() == chunk);
+
+    // Data sent right before the server closes still arrives, followed by a clean close.
+    assert_eq!(receive(&mut g, 10, false).await, b"last words");
+    assert!(matches!(g.next().await, Some(Ok(Message::Close(_)))));
+
+    // The session ended with the friend connection.
+    let (_, reply) = game(relay, "game", game_address, &session).await;
+    assert_eq!(reply["code"], "not_allowed");
+}
+
+#[tokio::test]
+async fn slow_browser_is_paused_and_stays_connected() {
+    let (friend_listener, friend_address) = listen().await;
+    let relay = start(friend_address, |_| {}).await;
+    let (mut ws, _) = friend(relay).await;
+    let (mut server, _) = friend_listener.accept().await.unwrap();
+    let data = pattern(20 * 1024 * 1024);
+    let sent = data.clone();
+    tokio::spawn(async move {
+        server.write_all(&sent).await.unwrap();
+        sleep(Duration::from_secs(60)).await;
+    });
+
+    // Read everything that arrives without ever reporting progress.
+    let mut got = Vec::new();
+    while let Ok(message) = timeout(Duration::from_millis(700), ws.next()).await {
+        if let Message::Binary(part) = message.unwrap().unwrap() {
+            got.extend_from_slice(&part);
+        }
+    }
+    assert!(
+        (512 * 1024..=528 * 1024).contains(&got.len()),
+        "{}",
+        got.len()
+    );
+
+    // The rest follows once progress is reported.
+    ws.send(Message::text(got.len().to_string())).await.unwrap();
+    let rest = receive(&mut ws, data.len() - got.len(), true).await;
+    got.extend(rest);
+    assert!(got == data);
+}
+
+#[tokio::test]
+async fn only_announced_addresses_are_allowed() {
+    let (friend_listener, friend_address) = listen().await;
+    let (_game_listener, game_address) = listen().await;
+    let (_other_listener, other_address) = listen().await;
+    let info = join_info(game_address);
+    tokio::spawn(async move {
+        // Only the first player is told about the game server.
+        let (mut first, _) = friend_listener.accept().await.unwrap();
+        first.write_all(&info).await.unwrap();
+        let _second = friend_listener.accept().await.unwrap();
+        sleep(Duration::from_secs(60)).await;
+    });
+    let relay = start(friend_address, |c| {
+        c.grant_lifetime = Duration::from_secs(1)
+    })
+    .await;
+    let (mut first, first_session) = friend(relay).await;
+    receive(&mut first, join_info(game_address).len(), true).await;
+    let (_second, second_session) = friend(relay).await;
+
+    for (role, to, session, allowed) in [
+        ("game", game_address, first_session.as_str(), true),
+        ("game", other_address, &first_session, false),
+        ("ping", game_address, &first_session, false),
+        ("game", game_address, &second_session, false),
+        ("game", game_address, "", false),
+        ("other", game_address, &first_session, false),
+    ] {
+        let (_, reply) = game(relay, role, to, session).await;
+        assert_eq!(reply["type"] == "ready", allowed, "{role} {to} {reply}");
+    }
+    sleep(Duration::from_millis(1100)).await;
+    let (_, reply) = game(relay, "game", game_address, &first_session).await;
+    assert_eq!(reply["code"], "not_allowed");
+}
+
+#[tokio::test]
+async fn announced_private_addresses_are_still_refused() {
+    let (friend_listener, friend_address) = listen().await;
+    let (_game_listener, game_address) = listen().await;
+    friend_server(friend_listener, join_info(game_address));
+    let relay = start(friend_address, |c| c.allow_private_addresses = false).await;
+    let (mut f, session) = friend(relay).await;
+    receive(&mut f, join_info(game_address).len(), true).await;
+    let (_, reply) = game(relay, "game", game_address, &session).await;
+    assert_eq!(reply["code"], "connect_failed");
+}
+
+#[tokio::test]
+async fn damaged_friend_data_is_forwarded() {
+    let (friend_listener, friend_address) = listen().await;
+    let mut data = vec![0xff; 100];
+    data.extend(pattern(700 * 1024));
+    friend_server(friend_listener, data.clone());
+    let relay = start(friend_address, |_| {}).await;
+    let (mut ws, _) = friend(relay).await;
+    assert!(receive(&mut ws, data.len(), true).await == data);
+}
+
+#[tokio::test]
+async fn limits_and_origins_are_enforced() {
+    let (friend_listener, friend_address) = listen().await;
+    friend_server(friend_listener, vec![]);
+    let relay = start(friend_address, |c| {
+        c.max_connections_per_ip = 2;
+        c.handshake_timeout = Duration::from_millis(500);
+    })
+    .await;
+    assert!(
+        open(relay, "https://example.com", "1.1.1.1")
+            .await
+            .is_none()
+    );
+
+    let a = open(relay, ORIGIN, "1.1.1.1").await.unwrap();
+    let mut b = open(relay, ORIGIN, "1.1.1.1").await.unwrap();
+    assert!(open(relay, ORIGIN, "1.1.1.1").await.is_none());
+    assert!(open(relay, ORIGIN, "2.2.2.2").await.is_some());
+    // Connections that never say hello are closed, which frees their places.
+    drop(a);
+    while let Some(Ok(_)) = b.next().await {}
+    sleep(Duration::from_millis(700)).await;
+    assert!(open(relay, ORIGIN, "1.1.1.1").await.is_some());
+
+    let (_, reply) = hello(relay, json!({ "v": 2, "role": "friend" })).await;
+    assert_eq!(reply["code"], "bad_version");
+}
+
+#[tokio::test]
+async fn dead_browser_is_dropped() {
+    let (friend_listener, friend_address) = listen().await;
+    let relay = start(friend_address, |c| {
+        c.dead_after = Duration::from_millis(600)
+    })
+    .await;
+    let (ws, _) = friend(relay).await;
+    let (mut server, _) = friend_listener.accept().await.unwrap();
+    // `ws` is never polled, so it never answers pings.
+    let ended = timeout(Duration::from_secs(5), server.read(&mut [0; 1])).await;
+    assert!(matches!(ended, Ok(Ok(0) | Err(_))));
+    drop(ws);
+}
+
+/// `cargo test --release -- --ignored --nocapture load`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "takes a while"]
+async fn load() {
+    const PLAYERS: usize = 500;
+    let (listener, address) = listen().await;
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            tokio::spawn(async move {
+                // 20 KB/s of small packets, and a 1 MB chunk now and then.
+                for tick in 0.. {
+                    let size = if tick % 200 == 100 { 1024 * 1024 } else { 2048 };
+                    if stream.write_all(&vec![7; size]).await.is_err() {
+                        return;
+                    }
+                    sleep(Duration::from_millis(100)).await;
+                }
+            });
+        }
+    });
+    let (probe, relay) = listen().await;
+    drop(probe);
+    let mut process = std::process::Command::new(env!("CARGO_BIN_EXE_ha-relay"))
+        .env("HA_RELAY_LISTEN", relay.to_string())
+        .env("HA_RELAY_FRIEND_SERVER", address.to_string())
+        .env("HA_RELAY_MAX_CONNECTIONS_PER_IP", "1000")
+        .spawn()
+        .unwrap();
+    sleep(Duration::from_millis(300)).await;
+    let mut players = Vec::new();
+    for _ in 0..PLAYERS {
+        let (mut ws, _) = friend(relay).await;
+        players.push(tokio::spawn(async move {
+            let mut total = 0;
+            while let Some(Ok(message)) = ws.next().await {
+                if let Message::Binary(data) = message {
+                    total += data.len();
+                    if ws
+                        .send(Message::text(data.len().to_string()))
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }
+            total
+        }));
+    }
+    let cpu = |pid| {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+        let f: Vec<&str> = stat
+            .rsplit(')')
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .collect();
+        f[11].parse::<f64>().unwrap() + f[12].parse::<f64>().unwrap()
+    };
+    let before = cpu(process.id());
+    sleep(Duration::from_secs(20)).await;
+    let used = (cpu(process.id()) - before) / 100.0 / 20.0 * 100.0;
+    let status = std::fs::read_to_string(format!("/proc/{}/status", process.id())).unwrap();
+    let connected = players.iter().filter(|p| !p.is_finished()).count();
+    process.kill().unwrap();
+    process.wait().unwrap();
+    let mut total = 0;
+    for player in players {
+        total += player.await.unwrap();
+    }
+    println!(
+        "{connected}/{PLAYERS} connected, {used:.0}% of one core, {} MB received",
+        total >> 20
+    );
+    println!(
+        "{}",
+        status
+            .lines()
+            .filter(|l| l.starts_with("VmHWM") || l.starts_with("VmRSS"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    assert_eq!(connected, PLAYERS);
+}

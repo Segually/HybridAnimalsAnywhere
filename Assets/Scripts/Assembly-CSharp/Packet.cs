@@ -63,6 +63,15 @@ public class Packet
 
 	public byte GetByte()
 	{
+#if UNITY_WEBGL && !UNITY_EDITOR
+		if (!CanRead(1))
+		{
+			return 0;
+		}
+		byte result = incoming_data[read_iterator];
+		read_iterator += 1;
+		return result;
+#else
 		if (unreadable)
 		{
 			return 0;
@@ -79,10 +88,20 @@ public class Packet
 			Debug.Log("<color=#ff0000>PACKET ERROR </color> ... " + ex);
 			return 0;
 		}
+#endif
 	}
 
 	public short GetShort()
 	{
+#if UNITY_WEBGL && !UNITY_EDITOR
+		if (!CanRead(2))
+		{
+			return 0;
+		}
+		short result = BitConverter.ToInt16(incoming_data, read_iterator);
+		read_iterator += 2;
+		return result;
+#else
 		if (unreadable)
 		{
 			return 0;
@@ -99,10 +118,21 @@ public class Packet
 			Debug.Log("<color=#ff0000>PACKET ERROR </color> ... " + ex);
 			return 0;
 		}
+#endif
 	}
 
 	public string GetString()
 	{
+#if UNITY_WEBGL && !UNITY_EDITOR
+		int length = GetShort();
+		if (!CanRead(length))
+		{
+			return "";
+		}
+		string result = Encoding.Unicode.GetString(incoming_data, read_iterator, length);
+		read_iterator += length;
+		return result;
+#else
 		string result = "";
 		if (unreadable)
 		{
@@ -127,10 +157,20 @@ public class Packet
 			Debug.Log("<color=#ff0000>PACKET ERROR </color> ... " + ex);
 			return result;
 		}
+#endif
 	}
 
 	public int GetLong()
 	{
+#if UNITY_WEBGL && !UNITY_EDITOR
+		if (!CanRead(4))
+		{
+			return 0;
+		}
+		int result = BitConverter.ToInt32(incoming_data, read_iterator);
+		read_iterator += 4;
+		return result;
+#else
 		if (unreadable)
 		{
 			return 0;
@@ -147,8 +187,63 @@ public class Packet
 			Debug.Log("<color=#ff0000>PACKET ERROR </color> ... " + ex);
 			return 0;
 		}
+#endif
 	}
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+	private static readonly string[] known_keys = new string[1 << 17];
+
+	// Same as GetString, but reuses the string if the same key was read before. Items that
+	// carry their own mesh and texture have thousands of keys, and they are always the same.
+	public string GetKey()
+	{
+		int start = read_iterator;
+		int length = GetShort();
+		if (!CanRead(length))
+		{
+			return "";
+		}
+		uint hash = 2166136261u;
+		for (int i = 0; i < length; i++)
+		{
+			hash = (hash ^ incoming_data[read_iterator + i]) * 16777619u;
+		}
+		int slot = (int)((hash ^ (hash >> 15)) & (uint)(known_keys.Length - 1));
+		string known = known_keys[slot];
+		if (known != null && known.Length * 2 == length)
+		{
+			int i = 0;
+			while (i < known.Length && known[i] == (char)(incoming_data[read_iterator + i * 2] | (incoming_data[read_iterator + i * 2 + 1] << 8)))
+			{
+				i++;
+			}
+			if (i == known.Length)
+			{
+				read_iterator += length;
+				return known;
+			}
+		}
+		read_iterator = start;
+		return known_keys[slot] = GetString();
+	}
+
+	// Exceptions can't be caught in the browser build, so check before reading.
+	private bool CanRead(int length)
+	{
+		if (unreadable)
+		{
+			return false;
+		}
+		if (length < 0 || length > incoming_data.Length - read_iterator)
+		{
+			unreadable = true;
+			Debug.Log("<color=#ff0000>PACKET ERROR </color> ... read past the end");
+			return false;
+		}
+		return true;
+	}
+
+#endif
 	public byte[] ToByteArray()
 	{
 		return outgoing_data.ToArray();

@@ -8,7 +8,7 @@ This project ports the Hybrid Animals mobile game to platforms it was never rele
 
 | Platform | Status |
 |---|---|
-| Browser (WebGL) | Singleplayer works. Multiplayer doesn't work yet and can crash the game. |
+| Browser (WebGL) | Singleplayer and multiplayer work. Multiplayer needs the [relay server](Server/README.md). |
 
 Other platforms haven't been worked on yet.
 
@@ -19,10 +19,13 @@ Other platforms haven't been worked on yet.
 - In-game purchases are free. No real payments are made.
 - Graphics, terrain loading and item icons are lighter on memory and performance.
 - Keyboard and gamepad input are turned on.
+- Multiplayer goes through a [relay server](Server/README.md), because browsers can't open the connections the original game uses. It uses the community friend server at `hamp.erisws.com`.
 
 ## How it works
 
 Every platform shares one project and one branch. A fix that only one platform needs is wrapped in an `#if` for that platform, with the original code kept in the `#else`. The fix is left out of every other platform's build, so each platform gets only the changes it needs.
+
+There is one difference on every platform: the friends list has tabs to switch to the public server list and back.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the rules and an example.
 
@@ -53,6 +56,8 @@ The game has to be opened through a web server, not by double-clicking `index.ht
 | `.js.br` | `Content-Type: application/javascript` |
 
 Browsers only accept Brotli over HTTPS or on `localhost`.
+
+For multiplayer, the relay also has to be running. See [Server/README.md](Server/README.md).
 
 ## Asset bundles for mods
 
