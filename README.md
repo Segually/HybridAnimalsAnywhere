@@ -63,7 +63,7 @@ The game has to be opened through a web server, not by double-clicking `index.ht
 
 Browsers only accept Brotli over HTTPS or on `localhost`.
 
-For multiplayer, the relay also has to be running. See [Server/README.md](Server/README.md).
+For multiplayer, the relay also has to be running. [Server/README.md](Server/README.md) explains how to host the game and the relay, and how to add your own files or replace the game's.
 
 ## Asset bundles for mods
 

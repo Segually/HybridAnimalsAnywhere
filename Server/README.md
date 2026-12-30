@@ -66,10 +66,33 @@ systemctl daemon-reload
 systemctl enable --now ha-relay
 ```
 
-**nginx:** copy `deploy/nginx-limits.conf` to `/etc/nginx/conf.d/ha-relay.conf`, and put the contents of `deploy/nginx-location.conf` in the site's `server` block. Then run `nginx -t && systemctl reload nginx`. The relay must be on the same domain as the game, at `/relay`.
+**Game files:** make the two folders the game is served from, and copy the contents of `Builds/WebGL` into `game`:
+
+```sh
+mkdir -p /srv/hybrid-animals/game /srv/hybrid-animals/public
+```
+
+**nginx:** copy `deploy/nginx-limits.conf` to `/etc/nginx/conf.d/ha-relay.conf`, and put the contents of `deploy/nginx-game.conf` and `deploy/nginx-location.conf` in the site's `server` block. If that block already has a `root` or a `location /`, remove them. Then run `nginx -t && systemctl reload nginx`. The relay must be on the same domain as the game, at `/relay`.
 
 **Packed item files:** they are kept in `/var/lib/ha-relay/parts`, and nginx serves them at `/parts/`. Only the relay can add files, and only well-formed PNGs of up to 1024×1024 and meshes. To remove a file for good, add its name to `/var/lib/ha-relay/parts/blocked.txt`, one per line. It's deleted within 10 minutes, and items using it are sent the original way. To use a CDN on another domain, set `HA_RELAY_PARTS_URL` to its address and allow the game's domain with an `Access-Control-Allow-Origin` header.
 
 **Firewall (optional):** the relay already refuses mail ports, private networks and the server's own IPs. `deploy/ha-relay.nft` enforces the same thing outside the relay, as a backup in case the relay has a bug. It only affects the relay's own Linux account. To use it, load it with `nft -f`, and include it from your nftables config so it survives a restart. It uses its own table and doesn't change other rules.
 
-To update, replace `/usr/local/bin/ha-relay` and run `systemctl restart ha-relay`. This disconnects everyone who is playing.
+## Your own files
+
+Anything in `/srv/hybrid-animals/public` is served from the root of the site, and replaces the game's file with the same path. Updating the game never touches this folder, and changes show up without restarting anything.
+
+| File in `public` | Result |
+|---|---|
+| `robots.txt`, `sitemap.xml`, `llms.txt` | Added at `/robots.txt` and so on |
+| `about/index.html` | A new page at `/about` |
+| `style.css` | Replaces the game's `style.css` |
+| `index.html` | Replaces the game's page |
+
+To change the title, description or text of the game's page, copy `index.html` from `game` to `public` and edit the copy. Keep the canvas, the `load-status` element and the scripts. After updating the game, check if its `index.html` changed, and make the same change in your copy.
+
+`/relay` and packed item files can't be replaced, and hidden files are never served, except in `.well-known`.
+
+## Update
+
+For the game, replace the contents of `/srv/hybrid-animals/game`. For the relay, replace `/usr/local/bin/ha-relay` and run `systemctl restart ha-relay`. This disconnects everyone who is playing.
