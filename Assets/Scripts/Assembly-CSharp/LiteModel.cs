@@ -321,10 +321,6 @@ public class LiteModel : MonoBehaviour
 			creatureSubModel.mesh = UnityEngine.Object.Instantiate(original.complete_creature_meshes[model_name]);
 			meshFilter.mesh = creatureSubModel.mesh;
 			creatureSubModel.vertices = creatureSubModel.mesh.vertices;
-#if UNITY_WEBGL && !UNITY_EDITOR
-			creatureSubModel.mesh.MarkDynamic();
-			renderers.Add(meshRenderer);
-#endif
 			meshRenderer.sharedMaterial = assign_mat;
 			if (assign_tex != null)
 			{
@@ -448,24 +444,10 @@ public class LiteModel : MonoBehaviour
 
 	private void Animate(Matrix4x4 mult, Vector3[] vertices, Vector3[] template_vertices, int len, LimbLite limb, int animation_id)
 	{
-#if UNITY_WEBGL && !UNITY_EDITOR
-		// Same result as MultiplyPoint. These matrices have no perspective, so its divide isn't needed.
-		int offset = animation_id * len;
-		for (int i = 0; i < len; i++)
-		{
-			Vector3 v = template_vertices[i];
-			Vector3 result;
-			result.x = mult.m00 * v.x + mult.m01 * v.y + mult.m02 * v.z + mult.m03;
-			result.y = mult.m10 * v.x + mult.m11 * v.y + mult.m12 * v.z + mult.m13;
-			result.z = mult.m20 * v.x + mult.m21 * v.y + mult.m22 * v.z + mult.m23;
-			vertices[offset + i] = result;
-		}
-#else
 		for (int i = 0; i < len; i++)
 		{
 			vertices[animation_id * len + i] = mult.MultiplyPoint(template_vertices[i]);
 		}
-#endif
 	}
 
 	private void AnimateEquipment()
@@ -500,67 +482,6 @@ public class LiteModel : MonoBehaviour
 		}
 	}
 
-#if UNITY_WEBGL && !UNITY_EDITOR
-	// New models always update their meshes for this many steps, so that they settle into
-	// their pose and screenshots of them are correct.
-	private const int always_animate_steps = 50;
-
-	private int steps_animated;
-
-	private readonly List<MeshRenderer> renderers = new List<MeshRenderer>();
-
-	private bool IsVisible()
-	{
-		for (int i = 0; i < renderers.Count; i++)
-		{
-			if (renderers[i].isVisible)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
-	public void AnimateAll()
-	{
-		AnimateAll(true);
-	}
-
-	// Rebuilding the meshes is the expensive part, so skip it when no camera sees the creature.
-	// The pose still advances, because equipment, icons and attacks depend on it.
-	private void AnimateAll(bool update_meshes)
-	{
-		for (int i = 0; i < limbs_.Length; i++)
-		{
-			LimbLite limbLite = limbs_[i];
-			limbLite.EvalAnimationCurves(animation_choppiness, started_anm_time, spaghettiFactor_);
-			if (!update_meshes)
-			{
-				continue;
-			}
-			AnimateVertices(limbLite);
-			if (limbLite.original.has_dummy)
-			{
-				AnimateVerticesDummy(limbLite);
-			}
-		}
-		if (update_meshes)
-		{
-			foreach (KeyValuePair<string, CreatureSubModel> sub_model in sub_models)
-			{
-				CreatureSubModel value = sub_model.Value;
-				value.mesh.vertices = value.vertices;
-				value.mesh.RecalculateBounds();
-				value.mesh.RecalculateNormals();
-			}
-		}
-		AnimateEquipment();
-		if (limbs_[0].curr_animation != null && Time.time - started_anm_time > limbs_[0].curr_animation.speed * (float)limbs_[0].curr_animation.animLength)
-		{
-			animation_complete = true;
-		}
-	}
-#else
 	public void AnimateAll()
 	{
 		for (int i = 0; i < limbs_.Length; i++)
@@ -586,22 +507,12 @@ public class LiteModel : MonoBehaviour
 			animation_complete = true;
 		}
 	}
-#endif
 
 	private void FixedUpdate()
 	{
 		if (animation_timer <= 0)
 		{
-#if UNITY_WEBGL && !UNITY_EDITOR
-			bool settling = steps_animated < always_animate_steps;
-			if (settling)
-			{
-				steps_animated++;
-			}
-			AnimateAll(settling || IsVisible());
-#else
 			AnimateAll();
-#endif
 			animation_timer += animation_choppiness;
 		}
 		animation_timer--;
