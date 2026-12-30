@@ -2,6 +2,8 @@
 
 Play Hybrid Animals anywhere and everywhere.
 
+**[Play it in your browser at ha.segually.dev](https://ha.segually.dev)**
+
 This project ports the Hybrid Animals mobile game to platforms it was never released on, starting with web browsers. It is built on [HADecompiled](https://github.com/Segually/HADecompiled), a decompilation of version v200613, and aims to stay as close to the original game as possible on every platform.
 
 ## Status
