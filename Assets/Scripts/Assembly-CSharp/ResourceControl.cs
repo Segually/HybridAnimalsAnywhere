@@ -454,8 +454,53 @@ public class ResourceControl : MonoBehaviour, OrderedStart
 
 	public void PlayMusicBoxNote(string note_path, AudioSource source, float delay)
 	{
+#if UNITY_WEBGL && !UNITY_EDITOR
+		float start_time = Time.time;
+		GenericTryLoad(sfx_loaded_or_midLoad, audiosources_potentially_using_sfx, "Assets/Sounds/" + note_path + ".mp3", source, delegate(AudioClip loaded_sfx)
+		{
+			StartCoroutine(PlayMusicBoxClipAtTime(loaded_sfx, source, start_time, delay));
+		});
+#else
 		LoadAndPlaySfxDelayed("Assets/Sounds/" + note_path + ".mp3", source, delay);
+#endif
 	}
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+	public void PlayMusicBoxClip(AudioClip clip, AudioSource source, float delay)
+	{
+		StartCoroutine(PlayMusicBoxClipAtTime(clip, source, Time.time, delay));
+	}
+
+	// Browsers load sounds in the background, and PlayDelayed loses its delay if the clip isn't loaded yet.
+	// All notes of a page then play at once, so wait for the clip and the note's turn before playing it.
+	private IEnumerator PlayMusicBoxClipAtTime(AudioClip clip, AudioSource source, float start_time, float delay)
+	{
+		source.clip = clip;
+		if (clip.loadState == AudioDataLoadState.Unloaded)
+		{
+			clip.LoadAudioData();
+		}
+		while (clip != null && clip.loadState == AudioDataLoadState.Loading)
+		{
+			yield return null;
+		}
+		float play_time = start_time + delay;
+		if (delay > 0f && Time.time - play_time > 0.1f)
+		{
+			// The clip took too long to load and the song has already moved past this note.
+			yield break;
+		}
+		while (Time.time < play_time)
+		{
+			yield return null;
+		}
+		// The note is destroyed if the song is stopped while waiting.
+		if (source != null)
+		{
+			source.Play();
+		}
+	}
+#endif
 
 	public void PlayFootstepSound(string footstep_path, AudioSource source, float volume)
 	{

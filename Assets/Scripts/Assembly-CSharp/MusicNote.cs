@@ -130,8 +130,12 @@ public class MusicNote : MonoBehaviour
 			ResourceControl.Instance.PlayMusicBoxNote(MusicBoxControl.Instance.instruments[instrument_id].middle_c_path, source, delay);
 			return;
 		}
+#if UNITY_WEBGL && !UNITY_EDITOR
+		ResourceControl.Instance.PlayMusicBoxClip(MusicBoxControl.Instance.instruments[instrument_id].non_resource_sfx, source, delay);
+#else
 		source.clip = MusicBoxControl.Instance.instruments[instrument_id].non_resource_sfx;
 		source.PlayDelayed(delay);
+#endif
 	}
 
 	private void PlayMultiSource(int key, int instrument_id, float delay)
