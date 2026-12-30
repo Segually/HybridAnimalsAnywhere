@@ -93,7 +93,12 @@ public class LimbAnimation
 			num = 0f;
 		}
 		float num2 = Time.time - started_anm_time + num;
+#if UNITY_WEBGL && !UNITY_EDITOR
+		float time = num2 % (speed * (float)animLength);
+		return new Vector3(animPosx.Evaluate(time), animPosy.Evaluate(time), animPosz.Evaluate(time));
+#else
 		return new Vector3(animPosx.Evaluate(num2 % (speed * (float)animLength)), animPosy.Evaluate(num2 % (speed * (float)animLength)), animPosz.Evaluate(num2 % (speed * (float)animLength)));
+#endif
 	}
 
 	public Quaternion EvaluateRotationAnimationCurve(bool offset, float started_anm_time)
@@ -108,6 +113,11 @@ public class LimbAnimation
 			num = 0f;
 		}
 		float num2 = Time.time - started_anm_time + num;
+#if UNITY_WEBGL && !UNITY_EDITOR
+		float time = num2 % (speed * (float)animLength);
+		return new Quaternion(animRotx.Evaluate(time), animRoty.Evaluate(time), animRotz.Evaluate(time), animRotw.Evaluate(time));
+#else
 		return new Quaternion(animRotx.Evaluate(num2 % (speed * (float)animLength)), animRoty.Evaluate(num2 % (speed * (float)animLength)), animRotz.Evaluate(num2 % (speed * (float)animLength)), animRotw.Evaluate(num2 % (speed * (float)animLength)));
+#endif
 	}
 }
