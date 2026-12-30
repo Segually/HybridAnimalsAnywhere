@@ -1,10 +1,26 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+#if UNITY_WEBGL && !UNITY_EDITOR
+using System.Runtime.InteropServices;
+#endif
 
 public class SlotFilesGroup
 {
 	private string folder = "";
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+	// Files are written to memory in the browser. This copies them to browser storage, so
+	// they are still there after the tab closes. Unity merges calls made close together.
+	// Unity's autoSyncPersistentDataPath setting does this too, but makes loading much slower.
+	[DllImport("__Internal")]
+	private static extern void JS_FileSystem_Sync();
+
+	public static void PersistInBrowser()
+	{
+		JS_FileSystem_Sync();
+	}
+#endif
 
 	public Dictionary<string, SingleFile> loaded_files = new Dictionary<string, SingleFile>();
 
@@ -34,6 +50,9 @@ public class SlotFilesGroup
 		SingleFile file = GetFile(generic_filename);
 		byte[] bytes = file.ToByteArray();
 		File.WriteAllBytes(Path.Combine(Startup.persistentDataPath + Path.DirectorySeparatorChar + folder, generic_filename), bytes);
+#if UNITY_WEBGL && !UNITY_EDITOR
+		SlotFilesGroup.PersistInBrowser();
+#endif
 		file.edited_since_load = false;
 	}
 
@@ -85,6 +104,9 @@ public class SlotFilesGroup
 			if (File.Exists(path))
 			{
 				File.Delete(path);
+#if UNITY_WEBGL && !UNITY_EDITOR
+				SlotFilesGroup.PersistInBrowser();
+#endif
 			}
 		}
 	}

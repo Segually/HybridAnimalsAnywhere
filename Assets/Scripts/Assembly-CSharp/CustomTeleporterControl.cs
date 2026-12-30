@@ -487,6 +487,9 @@ public class CustomTeleporterControl : MonoBehaviour, OrderedStart
 		{
 			int customTeleId = GetCustomTeleId(player_zone, num, num2, num3, num4);
 			System.IO.File.WriteAllBytes(System.IO.Path.Combine(Startup.persistentDataPath + System.IO.Path.DirectorySeparatorChar + PlayerData.Instance.GetCurrentSlotFolder(), "tele_graphic_" + customTeleId), array2);
+#if UNITY_WEBGL && !UNITY_EDITOR
+			SlotFilesGroup.PersistInBrowser();
+#endif
 		}
 		relay_screenshot = false;
 		Sprite sprite = Sprite.Create(texture2D2, new Rect(0f, 0f, texture2D2.width, texture2D2.height), new Vector2(0.5f, 0.5f));

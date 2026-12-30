@@ -211,6 +211,9 @@ public class PlayerData : MonoBehaviour, OrderedStart
 				yield return new WaitForEndOfFrame();
 			}
 		}
+#if UNITY_WEBGL && !UNITY_EDITOR
+		SlotFilesGroup.PersistInBrowser();
+#endif
 		currently_deleting = false;
 		group.loaded_files.Clear();
 		on_complete();
@@ -516,5 +519,8 @@ public class PlayerData : MonoBehaviour, OrderedStart
 		{
 			File.Delete(path2);
 		}
+#if UNITY_WEBGL && !UNITY_EDITOR
+		SlotFilesGroup.PersistInBrowser();
+#endif
 	}
 }

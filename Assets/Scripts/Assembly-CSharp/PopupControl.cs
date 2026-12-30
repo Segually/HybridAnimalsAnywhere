@@ -353,6 +353,9 @@ public class PopupControl : MonoBehaviour, OrderedStart
 			list.Add("Version accepted: " + MenuController.curr_terms_version);
 			list.Add("Date accepted: " + DateTime.Now.ToString());
 			File.WriteAllLines(Path.Combine(Startup.persistentDataPath, "Terms.txt"), list.ToArray());
+#if UNITY_WEBGL && !UNITY_EDITOR
+			SlotFilesGroup.PersistInBrowser();
+#endif
 			cached_terms_version = MenuController.curr_terms_version;
 			break;
 		}
