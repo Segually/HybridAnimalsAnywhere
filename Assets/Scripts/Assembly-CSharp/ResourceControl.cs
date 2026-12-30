@@ -99,14 +99,20 @@ public class ResourceControl : MonoBehaviour, OrderedStart
 		{
 			if (!Application.isEditor)
 			{
+#if UNITY_WEBGL && !UNITY_EDITOR
+				TextAsset textAsset = WebGLSynchronousAssets.Get<TextAsset>("Assets/SYNCHRONOUS/TextFiles/" + file_name.Replace('\\', '/') + ".txt");
+#else
 				AsyncOperationHandle<TextAsset> handle = Addressables.LoadAssetAsync<TextAsset>("Assets/SYNCHRONOUS/TextFiles/" + file_name.Replace('\\', '/') + ".txt");
 				// Path separators are normalized to make Addressables keys work across all platforms.
 				// Original: AsyncOperationHandle<TextAsset> handle = Addressables.LoadAssetAsync<TextAsset>("Assets/SYNCHRONOUS/TextFiles/" + file_name + ".txt");
 				TextAsset textAsset = handle.WaitForCompletion();
+#endif
 				if (textAsset != null)
 				{
 					List<string> result = new List<string>(Regex.Split(textAsset.text, "\n|\r|\r\n"));
+#if !UNITY_WEBGL || UNITY_EDITOR
 					Addressables.Release(handle);
+#endif
 					file_exists = true;
 					return result;
 				}
@@ -130,12 +136,18 @@ public class ResourceControl : MonoBehaviour, OrderedStart
 	{
 		if (ValidSynchronousPath(file_name))
 		{
+#if UNITY_WEBGL && !UNITY_EDITOR
+			TextAsset textAsset = WebGLSynchronousAssets.Get<TextAsset>("Assets/SYNCHRONOUS/BytesFiles/" + file_name.Replace('\\', '/') + ".bytes");
+#else
 			AsyncOperationHandle<TextAsset> handle = Addressables.LoadAssetAsync<TextAsset>("Assets/SYNCHRONOUS/BytesFiles/" + file_name + ".bytes");
 			TextAsset textAsset = handle.WaitForCompletion();
+#endif
 			if (textAsset != null)
 			{
 				byte[] bytes = textAsset.bytes;
+#if !UNITY_WEBGL || UNITY_EDITOR
 				Addressables.Release(handle);
+#endif
 				file_exists = true;
 				return bytes;
 			}
@@ -150,11 +162,17 @@ public class ResourceControl : MonoBehaviour, OrderedStart
 		{
 			return null;
 		}
+#if UNITY_WEBGL && !UNITY_EDITOR
+		Texture2D texture2D = WebGLSynchronousAssets.Get<Texture2D>("Assets/SYNCHRONOUS/Images/" + file_name.Replace('\\', '/') + ".png");
+#else
 		AsyncOperationHandle<Texture2D> handle = Addressables.LoadAssetAsync<Texture2D>("Assets/SYNCHRONOUS/Images/" + file_name + ".png");
 		Texture2D texture2D = handle.WaitForCompletion();
+#endif
 		if (texture2D != null)
 		{
+#if !UNITY_WEBGL || UNITY_EDITOR
 			Addressables.Release(handle);
+#endif
 			return texture2D;
 		}
 		return null;
@@ -166,11 +184,17 @@ public class ResourceControl : MonoBehaviour, OrderedStart
 		{
 			return null;
 		}
+#if UNITY_WEBGL && !UNITY_EDITOR
+		GameObject gameObject = WebGLSynchronousAssets.Get<GameObject>("Assets/SYNCHRONOUS/Windows/" + file_name.Replace('\\', '/') + ".prefab");
+#else
 		AsyncOperationHandle<GameObject> handle = Addressables.LoadAssetAsync<GameObject>("Assets/SYNCHRONOUS/Windows/" + file_name + ".prefab");
 		GameObject gameObject = handle.WaitForCompletion();
+#endif
 		if (gameObject != null)
 		{
+#if !UNITY_WEBGL || UNITY_EDITOR
 			Addressables.Release(handle);
+#endif
 			return gameObject;
 		}
 		return null;
@@ -215,6 +239,25 @@ public class ResourceControl : MonoBehaviour, OrderedStart
 		return list;
 	}
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+	private IEnumerator DeloadResourcesPeriodically()
+	{
+		var interval = new WaitForSecondsRealtime(15f);
+		var stagger = new WaitForSecondsRealtime(1f);
+		while (true)
+		{
+			yield return interval;
+			yield return stagger;
+			GenericDeloadUnused(sprites_loaded_or_midLoad, images_potentially_using_sprites);
+			yield return stagger;
+			GenericDeloadUnused(sfx_loaded_or_midLoad, audiosources_potentially_using_sfx);
+			yield return stagger;
+			GenericDeloadUnused(textures_loaded_or_midLoad, renderers_potentially_using_textures);
+			yield return stagger;
+			GenericDeloadUnused(prefabs_loaded_or_midLoad, instances_of_prefabs);
+		}
+	}
+#else
 	private IEnumerator DeloadResourcesPeriodically()
 	{
 		while (true)
@@ -230,6 +273,7 @@ public class ResourceControl : MonoBehaviour, OrderedStart
 			GenericDeloadUnused(prefabs_loaded_or_midLoad, instances_of_prefabs);
 		}
 	}
+#endif
 
 	public void AssignItemSprite(string file_name, Image img, Action on_load_complete = null)
 	{
@@ -1064,7 +1108,11 @@ public class ResourceControl : MonoBehaviour, OrderedStart
 		List<ConsumerType> list = new List<ConsumerType>();
 		foreach (KeyValuePair<ConsumerType, string> item in consumer_list)
 		{
+#if UNITY_WEBGL && !UNITY_EDITOR
+			if (item.Key is UnityEngine.Object obj && obj == null)
+#else
 			if (item.Key.ToString() == "null")
+#endif
 			{
 				list.Add(item.Key);
 			}
@@ -1074,6 +1122,9 @@ public class ResourceControl : MonoBehaviour, OrderedStart
 			consumer_list.Remove(item2);
 		}
 		List<string> list2 = new List<string>();
+#if UNITY_WEBGL && !UNITY_EDITOR
+		HashSet<string> usedPaths = new HashSet<string>(consumer_list.Values);
+#endif
 		foreach (KeyValuePair<string, AsyncOperationHandle<AssetType>> item3 in loaded_or_midLoad_list)
 		{
 			AsyncOperationHandle asyncOperationHandle = item3.Value;
@@ -1081,6 +1132,9 @@ public class ResourceControl : MonoBehaviour, OrderedStart
 			{
 				continue;
 			}
+#if UNITY_WEBGL && !UNITY_EDITOR
+			if (!usedPaths.Contains(item3.Key))
+#else
 			bool flag = false;
 			foreach (KeyValuePair<ConsumerType, string> item4 in consumer_list)
 			{
@@ -1091,6 +1145,7 @@ public class ResourceControl : MonoBehaviour, OrderedStart
 				}
 			}
 			if (!flag)
+#endif
 			{
 				list2.Add(item3.Key);
 			}

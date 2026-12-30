@@ -13,11 +13,30 @@ public class ItemScreenshotTaker : MonoBehaviour, OrderedStart
 	public GameObject item_screenshots_light;
 
 	public Dictionary<InventoryItem, Texture2D> cached_model3d_graphics = new Dictionary<InventoryItem, Texture2D>();
+#if UNITY_WEBGL && !UNITY_EDITOR
+	private readonly Dictionary<Texture2D, float> iconLastUsed = new Dictionary<Texture2D, float>();
+	private readonly HashSet<ItemSprite> iconConsumers = new HashSet<ItemSprite>();
+#endif
 
 	public List<screenshot_pair> screenshot_queue = new List<screenshot_pair>();
 
 	public Color item_screenshots_ambientCol;
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+	public void RegisterIconConsumer(ItemSprite sprite)
+	{
+		iconConsumers.Add(sprite);
+	}
+
+	private static void DestroyIcon(Texture2D texture)
+	{
+#if UNITY_EDITOR
+		if (!Application.isPlaying) { DestroyImmediate(texture); return; }
+#endif
+		Destroy(texture);
+	}
+
+#endif
 	public void Start_0()
 	{
 		Instance = this;
@@ -25,7 +44,67 @@ public class ItemScreenshotTaker : MonoBehaviour, OrderedStart
 
 	public void Start_1()
 	{
+#if UNITY_WEBGL && !UNITY_EDITOR
+		// Captures are explicitly rendered; this camera must not render every frame.
+		item_screenshots_cam.enabled = false;
+#endif
 		StartCoroutine(ProcessScreenshots());
+#if UNITY_WEBGL && !UNITY_EDITOR
+		StartCoroutine(ExpireIcons());
+	}
+
+	private IEnumerator ExpireIcons()
+	{
+		var interval = new WaitForSecondsRealtime(10f);
+		while (true)
+		{
+			yield return interval;
+			CleanupIcons(Time.realtimeSinceStartup);
+		}
+	}
+
+	public void CleanupIcons(float now)
+	{
+		iconConsumers.RemoveWhere(sprite => sprite == null);
+		var visible = new HashSet<Texture2D>();
+		foreach (var sprite in iconConsumers)
+		{
+			if (sprite.model3d_generated_graphic_ == null) continue;
+			var image = sprite.model3d_generated_graphic_.GetComponent<RawImage>();
+			var texture = image.texture as Texture2D;
+			if (texture != null && image.isActiveAndEnabled)
+			{
+				visible.Add(texture);
+				if (iconLastUsed.ContainsKey(texture)) iconLastUsed[texture] = now;
+			}
+		}
+		var expired = new HashSet<Texture2D>();
+		foreach (var entry in iconLastUsed)
+			if (!visible.Contains(entry.Key) && now - entry.Value >= 60f) expired.Add(entry.Key);
+		foreach (var sprite in iconConsumers)
+		{
+			if (sprite.model3d_generated_graphic_ == null) continue;
+			var image = sprite.model3d_generated_graphic_.GetComponent<RawImage>();
+			if (expired.Contains(image.texture as Texture2D)) image.texture = null;
+		}
+		var keys = new List<InventoryItem>();
+		foreach (var entry in cached_model3d_graphics)
+			if (expired.Contains(entry.Value)) keys.Add(entry.Key);
+		foreach (var key in keys) cached_model3d_graphics.Remove(key);
+		foreach (var texture in expired)
+		{
+			iconLastUsed.Remove(texture);
+			DestroyIcon(texture);
+		}
+	}
+
+	private void OnDestroy()
+	{
+		foreach (var texture in iconLastUsed.Keys) if (texture != null) DestroyIcon(texture);
+		iconLastUsed.Clear();
+		cached_model3d_graphics.Clear();
+		iconConsumers.Clear();
+#endif
 	}
 
 	private IEnumerator ProcessScreenshots()
@@ -144,6 +223,10 @@ public class ItemScreenshotTaker : MonoBehaviour, OrderedStart
 
 	public void QueueForScreenshot(InventoryItem item_unmodified, GameObject model3d_generated_graphic_, ItemSprite original_sprite)
 	{
+#if UNITY_WEBGL && !UNITY_EDITOR
+		RegisterIconConsumer(original_sprite);
+		original_sprite.RememberGeneratedIcon(item_unmodified);
+#endif
 		InventoryItem inventoryItem = InventoryItem.SetDisplayDefaults(item_unmodified);
 		if (!cached_model3d_graphics.ContainsKey(item_unmodified))
 		{
@@ -169,6 +252,9 @@ public class ItemScreenshotTaker : MonoBehaviour, OrderedStart
 		}
 		else
 		{
+#if UNITY_WEBGL && !UNITY_EDITOR
+			iconLastUsed[cached_model3d_graphics[item_unmodified]] = Time.realtimeSinceStartup;
+#endif
 			original_sprite.Model3DScreenshotComplete(cached_model3d_graphics[item_unmodified]);
 		}
 	}
@@ -448,13 +534,34 @@ public class ItemScreenshotTaker : MonoBehaviour, OrderedStart
 
 	public void AddCachedGraphic(InventoryItem item, Texture2D tex)
 	{
+#if UNITY_WEBGL && !UNITY_EDITOR
+		iconLastUsed[tex] = Time.realtimeSinceStartup;
+		if (cached_model3d_graphics.Count >= 24)
+#else
 		int num = ((GraphicsControl.Instance.GraphicsLevel() > 4) ? 30 : 25);
 		if (cached_model3d_graphics.Count > num)
+#endif
 		{
+#if UNITY_WEBGL && !UNITY_EDITOR
+			InventoryItem oldest = default(InventoryItem);
+			float oldestTime = float.MaxValue;
+			foreach (var entry in cached_model3d_graphics)
+			{
+				float used = iconLastUsed.TryGetValue(entry.Value, out var time) ? time : 0f;
+				if (used < oldestTime) { oldest = entry.Key; oldestTime = used; }
+			}
+			// Texture ownership stays here until consumers stop displaying it.
+			cached_model3d_graphics.Remove(oldest);
+#else
 			List<InventoryItem> list = new List<InventoryItem>(cached_model3d_graphics.Keys);
 			cached_model3d_graphics.Remove(list[UnityEngine.Random.Range(0, list.Count)]);
+#endif
 		}
+#if UNITY_WEBGL && !UNITY_EDITOR
+		cached_model3d_graphics[item] = tex;
+#else
 		cached_model3d_graphics.Add(item, tex);
+#endif
 	}
 
 	private void DetectParticles(screenshot_pair pair)

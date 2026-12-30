@@ -1,27 +1,66 @@
-# HADecompiled
+# HybridAnimalsAnywhere
 
-HADecompiled (short for Hybrid Animals Decompiled) is a decompilation of the Hybrid Animals mobile game, starting specifically at version v200613.
+Play Hybrid Animals anywhere and everywhere.
 
-Game versions above v185 were compiled with IL2CPP, which leaves the C# scripts as empty dummy stubs. To get them working again, the project required reverse engineering `libil2cpp.so`. Most of the conversion of the decompiled C code back into proper C# was done by Claude using [Claude Code](https://claude.com/product/claude-code), which I wholeheartedly endorse.
+This project ports the Hybrid Animals mobile game to platforms it was never released on, starting with web browsers. It is built on [HADecompiled](https://github.com/Segually/HADecompiled), a decompilation of version v200613, and aims to stay as close to the original game as possible on every platform.
 
-## Getting Started
+## Status
 
-### Prerequisites
+| Platform | Status |
+|---|---|
+| Browser (WebGL) | Singleplayer works. Multiplayer doesn't work yet and can crash the game. |
 
-- Unity 2021.3.45f1
+Other platforms haven't been worked on yet.
+
+### What's different in the browser
+
+- Game files are loaded up front, because browsers can't load them on demand the way the original game expects.
+- Text boxes use the browser's own text input on touch screens, so phone keyboards work.
+- In-game purchases are free. No real payments are made.
+- Graphics, terrain loading and item icons are lighter on memory and performance.
+- Keyboard and gamepad input are turned on.
+
+## How it works
+
+Every platform shares one project and one branch. A fix that only one platform needs is wrapped in an `#if` for that platform, with the original code kept in the `#else`. The fix is left out of every other platform's build, so each platform gets only the changes it needs.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the rules and an example.
+
+## Building
+
+You need Unity 2021.3.45f1.
 
 > **Note:** This Unity version has a [known security vulnerability](https://unity.com/security/sept-2025-01), but it is the engine version the game uses.
 
-### Building
+### Browser
 
-1. Add the project to your Unity Editor.
-2. Build to your platform of choice.
+1. Install **WebGL Build Support** for Unity 2021.3.45f1.
+2. Open the project in Unity.
+3. Select **Build > WebGL** in the menu bar. The game is built into `Builds/WebGL`.
 
-### Asset bundles for mods
+You can also build from the command line:
 
-Asset GUIDs were fixed to make this project run properly in Unity. Loading this project to build asset bundles for a mod will likely produce bundles that do not work with the original game, especially for UI assets, because the GUIDs may no longer match the original references.
+```sh
+Unity -batchmode -nographics -quit -projectPath . -buildTarget WebGL -executeMethod WebGLBuild.Build
+```
 
-The project is still a great source for shaders and code.
+The game has to be opened through a web server, not by double-clicking `index.html`. The build is compressed with Brotli, so the server must send these headers:
+
+| Files | Headers |
+|---|---|
+| All `.br` files | `Content-Encoding: br` |
+| `.wasm.br` | `Content-Type: application/wasm` |
+| `.js.br` | `Content-Type: application/javascript` |
+
+Browsers only accept Brotli over HTTPS or on `localhost`.
+
+## Asset bundles for mods
+
+Asset GUIDs were changed to make the project run properly in Unity. Asset bundles built with it will likely not work with the original game, especially UI assets, because the GUIDs may no longer match the original references.
+
+## Credits
+
+Game versions above v185 were compiled with IL2CPP, which leaves the C# scripts as empty stubs. HADecompiled restored them by reverse engineering `libil2cpp.so`. Most of the conversion back into proper C# was done by Claude using [Claude Code](https://claude.com/product/claude-code).
 
 ## License
 

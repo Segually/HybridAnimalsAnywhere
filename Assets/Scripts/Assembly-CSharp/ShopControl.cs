@@ -608,7 +608,11 @@ public class ShopControl : MonoBehaviour, OrderedStart
 			}
 			else OnShopModelLoaded(new GameObject("Error"), holder);
 			attempt_buy_name = purchase_structs_ordering[index];
+#if UNITY_WEBGL && !UNITY_EDITOR
+			ShowShopPopup("Get for free", button_color_t.price_white, TranslationControl.Instance.TranslateGeneral("Use gems", "Market"), button_color_t.gems_cyan, true, "<color=#eeeeee>" + TranslationControl.Instance.TranslateGeneral("How would you like to get", "Market") + "</color>\n" + TranslationControl.Instance.TranslateGeneral(name, "Market"), color, button_BG_generic, Color.white, ring_sprite, new Color(1f, 1f, 1f, 0.6f), color, popup_context.payment_options);
+#else
 			ShowShopPopup(TranslationControl.Instance.TranslateGeneral("Pay with cash", "Market"), button_color_t.price_white, TranslationControl.Instance.TranslateGeneral("Use gems", "Market"), button_color_t.gems_cyan, true, "<color=#eeeeee>" + TranslationControl.Instance.TranslateGeneral("How would you like to get", "Market") + "</color>\n" + TranslationControl.Instance.TranslateGeneral(name, "Market"), color, button_BG_generic, Color.white, ring_sprite, new Color(1f, 1f, 1f, 0.6f), color, popup_context.payment_options);
+#endif
 			DestroyShopModels();
 		}
 		else if (type == "subscription")
@@ -1140,7 +1144,11 @@ public class ShopControl : MonoBehaviour, OrderedStart
 		if (!on_pressed_buy) return;
 		on_pressed_buy = false;
 		popup_context context = is_shop_window_open ? popup_context.store_purchase_succeed : popup_context.revive_purchase_succeed;
+#if UNITY_WEBGL && !UNITY_EDITOR
+		ShowShopPopup("OKAY", button_color_t.okay_blue, "", button_color_t.none, false, "Item added!\n<color=#eeeeee>No payment was required.</color>", new Color(0.8666667f, 0.9411765f, 0.16078432f, 1f), purchase_happy, Color.white, null, Color.white, new Color(0.5294118f, 0.50980395f, 0.29803923f, 1f), context);
+#else
 		ShowShopPopup("OKAY", button_color_t.okay_blue, "", button_color_t.none, false, TranslationControl.Instance.TranslateGeneral("THANK YOU for supporting us!", "Market") + "\n<color=#eeeeee>" + TranslationControl.Instance.TranslateGeneral("Your generosity helps us improve the game!", "Market") + "</color>", new Color(0.8666667f, 0.9411765f, 0.16078432f, 1f), purchase_happy, Color.white, null, Color.white, new Color(0.5294118f, 0.50980395f, 0.29803923f, 1f), context);
+#endif
 		if (is_shop_window_open) DestroyShopModels();
 		GameController.Instance.sound_levelButton();
 	}
