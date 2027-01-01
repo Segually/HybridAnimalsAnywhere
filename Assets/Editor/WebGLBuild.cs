@@ -41,8 +41,14 @@ public static class WebGLBuild
 
 	// Can run mods made for the Android game. Bigger and slower than the normal build, which has none of this.
 	// See ModRuntime/README.md.
+	[MenuItem("Build/WebGL (modded)")]
+	public static void BuildModded() { RunModded("Builds/WebGL-Modded", BuildOptions.None); }
+
+	// The same with an error console and the names of functions, for finding problems.
 	[MenuItem("Build/WebGL (modded test)")]
-	public static void BuildModdedTest()
+	public static void BuildModdedTest() { RunModded("Builds/WebGL-ModdedTest", BuildOptions.Development, " --profiling-funcs"); }
+
+	private static void RunModded(string output, BuildOptions options, string extraArguments = "")
 	{
 		bool succeeded;
 		var codeGeneration = EditorUserBuildSettings.il2CppCodeGeneration;
@@ -66,9 +72,8 @@ public static class WebGLBuild
 			PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.FullWithoutStacktrace;
 			// The game's memory starts at 256 MB, and the .NET runtime gets everything below it. Being in the same memory lets
 			// each read what the other has. The table of functions has to grow when mods add hooks.
-			PlayerSettings.WebGL.emscriptenArgs = "-s GLOBAL_BASE=268435456 -s INITIAL_MEMORY=320MB -s ALLOW_TABLE_GROWTH=1 --profiling-funcs";
-			const string output = "Builds/WebGL-ModdedTest";
-			succeeded = Run(output, BuildOptions.Development, "HA_MODS");
+			PlayerSettings.WebGL.emscriptenArgs = "-s GLOBAL_BASE=268435456 -s INITIAL_MEMORY=320MB -s ALLOW_TABLE_GROWTH=1" + extraArguments;
+			succeeded = Run(output, options, "HA_MODS");
 			if (succeeded)
 			{
 				// The page loads the runtime, which ModRuntime/build.sh puts in the mods folder.

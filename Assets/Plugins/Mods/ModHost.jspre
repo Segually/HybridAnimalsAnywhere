@@ -5,7 +5,9 @@ Module['preRun'].push(function () {
   if (!start) return;
   addRunDependency('mods');
   var functions = {};
-  for (var at = Module['asm']['ModHostFunctions'](); HEAPU32[at >> 2]; at += 8)
+  // Release builds shorten the names in asm. Test builds don't allow calling the other one this early.
+  var list = Module['asm']['ModHostFunctions'] || Module['_ModHostFunctions'];
+  for (var at = list(); HEAPU32[at >> 2]; at += 8)
     functions[UTF8ToString(HEAPU32[at >> 2])] = wasmTable.get(HEAPU32[at + 4 >> 2]);
   start({
     memory: wasmMemory,
