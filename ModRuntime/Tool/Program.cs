@@ -127,19 +127,24 @@ static class Libraries
 			var find = new MethodReference("Find", module.TypeSystem.IntPtr, new TypeReference("", "GameMethods", module, loader));
 			foreach (var t in new[] { module.TypeSystem.IntPtr, module.TypeSystem.Int32, module.TypeSystem.String, module.TypeSystem.String }) find.Parameters.Add(new ParameterDefinition(t));
 			bool changed = false;
+			var templates = new Dictionary<string, MethodDefinition>();
 			foreach (var type in module.GetTypes().ToArray())
 			{
 				// Some parameters are marked as having a default value that isn't there. .NET stops at those in a browser too.
 				foreach (var parameter in type.Methods.SelectMany(m => m.Parameters).Where(p => p.HasDefault && !p.HasConstant)) { parameter.HasDefault = false; changed = true; }
 				// Some conversions are from a Func<,> without its types. Nothing can use them, and .NET stops at them in a browser.
 				foreach (var broken in type.Methods.Where(m => m.Parameters.Any(p => IsBroken(p.ParameterType))).ToArray()) { type.Methods.Remove(broken); changed = true; }
-				foreach (var call in type.Methods.Where(m => m.HasBody).SelectMany(m => m.Body.Instructions).Where(i => i.Operand is MethodReference { Name: "il2cpp_runtime_invoke" }))
+				if (Regex.IsMatch(type.Name, @"^_.+_d__\d+$")) changed |= AddCoroutineMethods(type, templates);
+				foreach (var call in type.Methods.Where(m => m.HasBody).SelectMany(m => m.Body.Instructions))
 				{
-					var original = (MethodReference)call.Operand;
-					var invoke = new MethodReference("Invoke", original.ReturnType, find.DeclaringType); foreach (var p in original.Parameters) invoke.Parameters.Add(new ParameterDefinition(p.ParameterType));
-					call.Operand = invoke; changed = true;
+					if (call.Operand is not MethodReference { DeclaringType.FullName: "Il2CppInterop.Runtime.IL2CPP" } original || !replaced.TryGetValue(original.Name, out string ours)) continue;
+					var ourMethod = new MethodReference(ours, original.ReturnType, find.DeclaringType); foreach (var p in original.Parameters) ourMethod.Parameters.Add(new ParameterDefinition(p.ParameterType));
+					call.Operand = ourMethod; changed = true;
 				}
 				var start = type.Methods.FirstOrDefault(m => m.Name == ".cctor" && m.HasBody); if (start == null) continue;
+				// The name of a class made for a lambda is only numbers, and another build has other ones. Its fields tell which it is.
+				foreach (var name in start.Body.Instructions.Where(i => i.Operand is string n && n.Contains("DisplayClass") && i.Next.Operand is MethodReference { Name: "FindType" }))
+					name.Operand += "|" + string.Join("|", start.Body.Instructions.Where(i => i.OpCode == OpCodes.Ldstr && i.Next.Operand is MethodReference { Name: "FindField" }).Select(i => (string)i.Operand));
 				var calls = start.Body.Instructions.Where(i => i.Operand is MethodReference { Name: "GetIl2CppMethodByToken" }).ToArray(); if (calls.Length == 0) continue;
 				var users = new Dictionary<string, MethodDefinition>();
 				foreach (var m in type.Methods.Where(m => m.HasBody && m != start))
@@ -167,6 +172,54 @@ static class Libraries
 			else File.Copy(path, Path.Combine(to, Path.GetFileName(path)), true);
 		}
 		Console.WriteLine($"{total} lookups now use names.");
+	}
+
+	// What the libraries use to reach the game, and what they use instead. See GameMethods.cs.
+	static readonly Dictionary<string, string> replaced = new()
+	{
+		["il2cpp_runtime_invoke"] = "Invoke", ["GetIl2CppNestedType"] = "FindType", ["GetIl2CppField"] = "FindField",
+		["il2cpp_field_get_offset"] = "Offset", ["il2cpp_field_static_get_value"] = "GetStatic", ["il2cpp_field_static_set_value"] = "SetStatic",
+	};
+
+	// On Android, the classes of the game's coroutines have these methods and mods hook them, but the package leaves them out.
+	static bool AddCoroutineMethods(TypeDefinition type, Dictionary<string, MethodDefinition> templates)
+	{
+		var start = type.Methods.FirstOrDefault(m => m.Name == ".cctor" && m.HasBody); if (start == null) return false;
+		var pointer = start.Body.Instructions.LastOrDefault(i => i.OpCode == OpCodes.Ldsfld && i.Operand is FieldReference { Name: "NativeClassPtr" } && i.Next?.Next?.Operand is MethodReference { Name: "GetIl2CppMethodByToken" }); if (pointer == null) return false;
+		bool added = false;
+		foreach (var (name, result, kind) in new[]
+		{
+			("MoveNext", "System.Boolean", "Boolean"), ("System_IDisposable_Dispose", "System.Void", "Void"), ("System_Collections_IEnumerator_Reset", "System.Void", "Void"),
+			("System_Collections_Generic_IEnumerator_System_Object__get_Current", "Il2CppSystem.Object", "Object"), ("System_Collections_IEnumerator_get_Current", "Il2CppSystem.Object", "Object"),
+		})
+		{
+			if (type.Methods.Any(m => m.Name == name)) continue;
+			// They look the same as any other method with the same result.
+			if (!templates.TryGetValue(result, out var template))
+				templates[result] = template = type.Module.GetTypes().SelectMany(t => t.Methods).FirstOrDefault(m => m.HasBody && !m.IsStatic && !m.HasParameters && !m.HasGenericParameters && !m.DeclaringType.HasGenericParameters && m.ReturnType.FullName == result
+					&& m.Body.Instructions.Count(i => i.Operand is FieldReference) == 1 && m.Body.Instructions.Any(i => i.Operand is FieldReference f && f.Name.StartsWith("NativeMethodInfoPtr_")) && m.Body.Instructions.All(i => i.Operand is not MethodReference { Name: "il2cpp_object_get_virtual_method" }));
+			if (template == null) continue;
+			var field = new FieldDefinition($"NativeMethodInfoPtr_{name}_Private_Virtual_Final_New_{kind}_0", FieldAttributes.Private | FieldAttributes.Static | FieldAttributes.InitOnly, type.Module.TypeSystem.IntPtr);
+			type.Fields.Add(field);
+			var method = new MethodDefinition(name, MethodAttributes.Public | MethodAttributes.HideBySig, template.ReturnType); type.Methods.Add(method);
+			method.Body.InitLocals = template.Body.InitLocals;
+			foreach (var v in template.Body.Variables) method.Body.Variables.Add(new VariableDefinition(v.VariableType));
+			var copies = template.Body.Instructions.ToDictionary(i => i, i => { var copy = Instruction.Create(OpCodes.Nop); copy.OpCode = i.OpCode; copy.Operand = i.Operand; return copy; });
+			foreach (var i in template.Body.Instructions)
+			{
+				var copy = copies[i];
+				copy.Operand = i.Operand switch
+				{
+					FieldReference => field, Instruction to => copies[to], VariableDefinition v => method.Body.Variables[v.Index], ParameterDefinition => method.Body.ThisParameter, var other => other,
+				};
+				method.Body.Instructions.Add(copy);
+			}
+			var il = start.Body.GetILProcessor(); var end = start.Body.Instructions[^1];
+			il.InsertBefore(end, il.Create(OpCodes.Ldsfld, (FieldReference)pointer.Operand)); il.InsertBefore(end, il.Create(OpCodes.Ldc_I4_0));
+			il.InsertBefore(end, il.Create(OpCodes.Call, (MethodReference)pointer.Next.Next.Operand)); il.InsertBefore(end, il.Create(OpCodes.Stsfld, field));
+			added = true;
+		}
+		return added;
 	}
 
 	static bool IsBroken(TypeReference type) => type is GenericInstanceType g && (Regex.Match(g.ElementType.Name, "`(\\d+)$") is { Success: true } count && int.Parse(count.Groups[1].Value) != g.GenericArguments.Count || g.GenericArguments.Any(IsBroken));

@@ -25,17 +25,69 @@ public static class GameMethods
 	}
 	static readonly Dictionary<IntPtr, string> missing = new();
 
+	// Names made by the compiler, like <Think>d__8 and <count>5__2, can have another number in this build.
+	static string WithoutNumber(string s) => Regex.Replace(s, @"(?<=^<.*>[a-z0-9]__)\d+|(?<=^<.*>g__\w+\|)\d+", "#");
+	static string PlainWithoutNumber(string s) => Regex.Replace(s, @"(?<=_[bg]__(?:\w+_)?)\d+(?=_\d+$)", "#");
+
+	// A name can have the fields of the type after it.
+	public static IntPtr FindType(IntPtr outer, string name)
+	{
+		string[] fields = name.Split('|'); name = fields[0];
+		IntPtr at = IntPtr.Zero, type, best = IntPtr.Zero; int bestScore = 0;
+		while (outer != IntPtr.Zero && (type = IL2CPP.il2cpp_class_get_nested_types(outer, ref at)) != IntPtr.Zero)
+		{
+			string found = Text(IL2CPP.il2cpp_class_get_name(type));
+			int score = found == name ? 1 : 0;
+			if (fields.Length == 1) score = score == 1 ? 2 : WithoutNumber(found) == WithoutNumber(name) ? 1 : 0;
+			else if (found.Contains("DisplayClass"))
+			{
+				var has = new HashSet<string>(); IntPtr next = IntPtr.Zero, field;
+				while ((field = IL2CPP.il2cpp_class_get_fields(type, ref next)) != IntPtr.Zero) has.Add(Text(IL2CPP.il2cpp_field_get_name(field)));
+				int same = fields.Skip(1).Count(has.Contains);
+				if (same > 0) score += 1 + 4 * (2 * same - has.Count) + 4 * fields.Length; // more in common, and less that isn't
+			}
+			if (score > bestScore) { best = type; bestScore = score; }
+		}
+		return best != IntPtr.Zero ? best : IL2CPP.GetIl2CppNestedType(outer, name);
+	}
+
+	public static IntPtr FindField(IntPtr type, string name)
+	{
+		IntPtr field;
+		if (type == IntPtr.Zero || name[0] != '<' || (field = IL2CPP.il2cpp_class_get_field_from_name(type, name)) != IntPtr.Zero) return IL2CPP.GetIl2CppField(type, name);
+		IntPtr at = IntPtr.Zero;
+		while ((field = IL2CPP.il2cpp_class_get_fields(type, ref at)) != IntPtr.Zero)
+			if (WithoutNumber(name) == WithoutNumber(Text(IL2CPP.il2cpp_field_get_name(field)))) return field;
+		return IL2CPP.GetIl2CppField(type, name);
+	}
+
+	// Without these, using a field that this build doesn't have would change something else in memory.
+	static IntPtr Existing(IntPtr field) => field != IntPtr.Zero ? field : throw new MissingFieldException("The browser version of the game doesn't have this field.");
+	public static uint Offset(IntPtr field) => IL2CPP.il2cpp_field_get_offset(Existing(field));
+	public static unsafe void GetStatic(IntPtr field, void* value) => IL2CPP.il2cpp_field_static_get_value(Existing(field), value);
+	public static unsafe void SetStatic(IntPtr field, void* value) => IL2CPP.il2cpp_field_static_set_value(Existing(field), value);
+
 	public static unsafe IntPtr Find(IntPtr type, int number, string name, string signature)
 	{
 		if (type == IntPtr.Zero) return IL2CPP.GetIl2CppMethodByToken(type, number);
 		bool generic = name.Contains('`'); // the name of a method with <T> ends with a number
 		string plain = Plain(generic ? name[..name.IndexOf('`')] : name); string[] types = signature?.Split('|');
+		IntPtr best = Search(type, plain, types, generic, s => s);
+		if (best == IntPtr.Zero && PlainWithoutNumber(plain) is var other && other != plain) best = Search(type, other, types, generic, PlainWithoutNumber);
+		if (best != IntPtr.Zero) return best;
+		var none = (IntPtr)NativeMemory.AllocZeroed(256); // instead of the game's MethodInfo
+		missing[none] = $"{Text(IL2CPP.il2cpp_class_get_namespace(type))}.{Text(IL2CPP.il2cpp_class_get_name(type))}.{name}({signature})";
+		return none;
+	}
+
+	static IntPtr Search(IntPtr type, string plain, string[] types, bool generic, Func<string, string> change)
+	{
 		IntPtr best = IntPtr.Zero; int bestScore = -1;
 		IntPtr at = IntPtr.Zero, method;
 		while ((method = IL2CPP.il2cpp_class_get_methods(type, ref at)) != IntPtr.Zero)
 		{
 			string found = Text(IL2CPP.il2cpp_method_get_name(method));
-			if (found.Contains("$orig$") || Plain(found) != plain) continue;
+			if (found.Contains("$orig$") || change(Plain(found)) != plain) continue;
 			int score = 0;
 			if (types != null)
 			{
@@ -46,9 +98,6 @@ public static class GameMethods
 			}
 			if (score > bestScore) { best = method; bestScore = score; }
 		}
-		if (best != IntPtr.Zero) return best;
-		var none = (IntPtr)NativeMemory.AllocZeroed(256); // instead of the game's MethodInfo
-		missing[none] = $"{Text(IL2CPP.il2cpp_class_get_namespace(type))}.{Text(IL2CPP.il2cpp_class_get_name(type))}.{name}({signature})";
-		return none;
+		return best;
 	}
 }
