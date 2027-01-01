@@ -12,20 +12,42 @@ export function notice(text) {
   notices ??= make('div', 'position:fixed;z-index:11;top:12px;left:50%;transform:translateX(-50%);width:min(34rem,92vw);display:grid;gap:8px', '', document.body);
   const note = make('div', box + 'position:static;padding:10px;display:flex;gap:10px;align-items:center', '', notices); note.setAttribute('role', 'alert');
   make('span', 'flex:1;overflow-wrap:anywhere', text, note);
-  make('a', yellow, 'Mods', note).href = new URL('.', import.meta.url);
   make('button', yellow, 'Close', note).onclick = () => note.remove();
 }
 
-// A start that was still going after this long probably got stuck. Leaving sooner is just leaving.
-const key = 'mods-starting', long = 30000;
-export const stuckLastTime = () => { const was = localStorage.getItem(key) === 'stuck'; localStorage.removeItem(key); return was; };
+// Starts that the player didn't stay in, and failures. Three of them soon after each other, such as two starts that both
+// failed, mean that something is broken, so all mods except HAModHelper are turned off. If even that doesn't help, the game starts without any mods once.
+const key = 'mods-starts', soon = 5 * 60000, enough = 3, settled = 60000, long = 90000;
+const read = () => { try { return JSON.parse(localStorage.getItem(key)) ?? {}; } catch { return {}; } };
+const write = value => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* then it isn't counted */ } };
+const count = failed => { const { starts = [], ...rest } = read(); write({ ...rest, starts: [...starts, { at: Date.now(), failed }].slice(-10) }); };
+// The player or a mod asked for this restart.
+export const wanted = () => write({ ...read(), starts: [] });
+
+// What to do this time: 'all' mods, 'helper' only, or 'none'.
+export function chooseMods() {
+  const { starts = [], helperOnly } = read();
+  const last = starts.filter(({ at }) => Date.now() - at < soon);
+  if (last.length < enough) { write({ starts: last, helperOnly }); return 'all'; }
+  const none = helperOnly && last.some(({ failed }) => failed);
+  write({ starts: [], helperOnly: !none });
+  return none ? 'none' : 'helper';
+}
+
 export function watchStart() {
-  const timer = setTimeout(() => localStorage.setItem(key, 'stuck'), long);
-  const failed = () => localStorage.setItem(key, 'stuck');
-  addEventListener('unhandledrejection', e => { if (!done && e.reason instanceof WebAssembly.RuntimeError) failed(); });
-  addEventListener('error', e => { if (!done && e.error instanceof WebAssembly.RuntimeError) failed(); });
-  let done = false;
-  return Mods => { if (!done && Mods.HasStarted()) { done = true; clearTimeout(timer); localStorage.removeItem(key); } };
+  count(false);
+  let failed = false;
+  const fail = () => { if (!failed) { failed = true; count(true); } };
+  let stuck;
+  addEventListener('unhandledrejection', e => { if (e.reason instanceof WebAssembly.RuntimeError) fail(); });
+  addEventListener('error', e => { if (e.error instanceof WebAssembly.RuntimeError) fail(); });
+  let started = false;
+  return Mods => {
+    stuck ??= setTimeout(fail, long); // from when the mods loaded, because downloading can take long
+    if (started || !Mods.HasStarted()) return;
+    started = true; clearTimeout(stuck);
+    setTimeout(() => { if (!failed) write({}); }, settled);
+  };
 }
 
 export function showDebugger(Mods) {

@@ -1,4 +1,6 @@
 // Keeps mods and their settings in the browser. They are not part of the game's saves.
+import { wanted } from './safety.js';
+
 const promise = request => new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
 let database;
 async function store(mode) {
@@ -17,9 +19,12 @@ export async function readAll() {
   return new Map(paths.map((path, i) => [path, all[i]]));
 }
 
+export const readFile = async path => promise((await store('readonly')).get(path));
+export const writeFile = async (path, file) => promise((await store('readwrite')).put(file, path));
+
 let saveAll;
 // After the mod that asked for it is done.
-export const restart = () => setTimeout(async () => { try { await saveAll?.(); } finally { location.reload(); } });
+export const restart = () => setTimeout(async () => { try { await saveAll?.(); } finally { wanted(); location.reload(); } });
 
 // Saves what mods changed while the game runs.
 export function keepChanges(Mods) {
@@ -30,6 +35,7 @@ export function keepChanges(Mods) {
   };
   // Waits until everything is saved: this transaction only starts after the ones before it.
   saveAll = async () => { save(); await promise((await store('readwrite')).count()); };
+  save();
   setInterval(save, 3000);
   addEventListener('pagehide', save);
 }

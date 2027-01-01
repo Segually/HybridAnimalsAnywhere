@@ -69,6 +69,20 @@ async function relay(request) {
   });
 }
 
+// The site's own copies of files that many players download, which a CDN can keep. See Server/deploy/nginx-cdn.conf.
+const registry = 'https://hamp-mods.erisws.com/v1/', copies = new URL('/cdn/registry/', location.href);
+const copied = /^(mods|builds\/\d+\/(dll|icon)|hamh\/(latest|[0-9a-f]{64}\.dll))$/;
+let noCopies = false;
+async function fromCopy(original, request) {
+  const path = request.url.startsWith(registry) && request.url.slice(registry.length);
+  if (noCopies || !path || request.method !== 'GET' || !copied.test(path)) return;
+  try {
+    const response = await original(new URL(path, copies), { signal: request.signal });
+    if (response.ok && !response.headers.get('content-type')?.startsWith('text/html')) return response;
+    if (response.status === 404) noCopies = true; // this site doesn't have them
+  } catch (error) { if (request.signal.aborted) throw error; }
+}
+
 // Both .NET's HttpClient and Unity's web requests end up in fetch.
 export function relayBlockedRequests() {
   const original = globalThis.fetch;
@@ -77,6 +91,8 @@ export function relayBlockedRequests() {
     // Reading the request first, because fetch can use up what it's given.
     let request;
     try { request = new Request(input instanceof Request ? input.clone() : input, init?.body ? { ...init, body: undefined } : init); } catch { /* fetch explains what's wrong */ }
+    const copy = request && await fromCopy(original, request);
+    if (copy) return copy;
     try { response = await original.call(this, input, init); } catch (error) { failure = error; }
     // A site that sends the browser elsewhere is hidden too, if the mod wants to see that itself.
     if (response && response.type !== 'opaqueredirect') return response;

@@ -23,4 +23,10 @@ cp "$packages"/bepinex.core/6.0.0-be.735/lib/netstandard2.0/BepInEx.Core.dll "$p
 list() { local separator=""; printf '['; for file in "$@"; do printf '%s"%s"' "$separator" "$file"; separator=','; done; printf ']\n'; }
 core=("$game"/mods/core/*.dll); list "${core[@]##*/}" > "$game/mods/core/list.json"
 libraries=("$game"/mods/libraries/*.dll); libraries=("${libraries[@]##*/}"); list "${libraries[@]%.dll}" > "$game/mods/libraries/list.json"
-echo "Ready. Add mods on the mods page, or drop them on the game."
+
+# These never change in a folder with this name, so browsers and CDNs can keep them for long.
+version=$(cd "$game/mods" && find _framework core libraries -type f | sort | xargs -d '\n' sha256sum | sha256sum | head -c 16)
+mkdir "$game/mods/files-$version"
+mv "$game"/mods/{_framework,core,libraries} "$game/mods/files-$version/"
+echo "export const folder = './files-$version/';" > "$game/mods/version.js"
+echo "Ready. Drop mods on the game, or add them at /mods/."

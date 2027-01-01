@@ -87,6 +87,8 @@ mkdir -p /srv/hybrid-animals/game /srv/hybrid-animals/public
 
 **Packed item files:** they are kept in `/var/lib/ha-relay/parts`, and nginx serves them at `/parts/`. Only the relay can add files, and only well-formed PNGs of up to 1024×1024 and meshes. To remove a file for good, add its name to `/var/lib/ha-relay/parts/blocked.txt`, one per line. It's deleted within 10 minutes, and items using it are sent the original way. To use a CDN on another domain, set `HA_RELAY_PARTS_URL` to its address and allow the game's domain with an `Access-Control-Allow-Origin` header.
 
+**CDN (optional, for the modded game):** put the contents of `deploy/nginx-cdn.conf` in the same `server` block, and copy `deploy/nginx-cdn-proxy.conf` to `/etc/nginx/snippets/ha-cdn.conf`. Mods from HAModHelper's registry and the .NET runtime then get an expiry of 30 days. The list of mods and HAModHelper's version get 5 minutes, so new ones still show up quickly.
+
 **Firewall (optional):** the relay already refuses mail ports, private networks and the server's own IPs. `deploy/ha-relay.nft` enforces the same thing outside the relay, as a backup in case the relay has a bug. It only affects the relay's own Linux account. To use it, load it with `nft -f`, and include it from your nftables config so it survives a restart. It uses its own table and doesn't change other rules.
 
 ## Your own files

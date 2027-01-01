@@ -9,7 +9,7 @@ The goal is to run the mods people already make for the Android game, unmodified
 A first test works: one unmodified DLL with a Harmony patch changes the menu in the same way on Android and in a browser. See [how it works](ModRuntime/README.md).
 
 - **How:** the game loads a .NET 10 runtime next to itself, which can interpret a mod's DLL. It shares the game's memory, so mods use the same libraries as on Android and reach the game's objects directly.
-- **Requirement:** nothing changes for people without mods. The runtime is only downloaded when it's needed, and the modded build stays separate from the normal one for as long as it makes the game bigger or slower.
+- **Requirement:** nothing changes for people without mods. The modded build stays separate from the normal one for as long as it makes the game bigger or slower.
 
 ### Step 0.5: move the HAMP and HAModHelper features out of the game
 

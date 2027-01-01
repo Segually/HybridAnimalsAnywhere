@@ -2,6 +2,8 @@ using System.Reflection;
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using BepInEx;
 using BepInEx.Bootstrap;
 using BepInEx.Logging;
@@ -102,6 +104,31 @@ public static partial class Mods
 	{
 		if (!library.GetName().Name.StartsWith("UniverseLib")) return;
 		library.GetType("UniverseLib.Config.ConfigManager")?.GetProperty("Allow_UI_Selection_Outside_UIBase")?.SetValue(null, true);
+	}
+
+	// Adds all other mods to HAModHelper's list of mods that are off. Says if that changed anything.
+	[JSExport]
+	internal static bool TurnOffAllExcept(string helper)
+	{
+		string path = Root + "config/hamh.json";
+		JsonObject settings = null;
+		try { settings = JsonNode.Parse(File.ReadAllText(path)) as JsonObject; } catch (Exception e) when (e is IOException or JsonException) { }
+		settings ??= new JsonObject();
+		var off = (settings["Disabled"] as JsonArray)?.Select(id => id?.ToString()).ToHashSet() ?? new();
+		int before = off.Count;
+		foreach (string file in Directory.GetFiles(Root + "plugins", "*.dll", SearchOption.AllDirectories).Where(f => f != Root + helper))
+			try
+			{
+				using var mod = Cecil.ModuleDefinition.ReadModule(file);
+				foreach (var type in mod.Types)
+					foreach (var about in type.CustomAttributes.Where(a => a.AttributeType.Name == "BepInPlugin")) off.Add((string)about.ConstructorArguments[0].Value);
+			}
+			catch (BadImageFormatException) { }
+		if (off.Count == before) return false;
+		settings["Disabled"] = new JsonArray(off.Select(id => (JsonNode)id).ToArray());
+		Directory.CreateDirectory(Root + "config");
+		File.WriteAllText(path, settings.ToJsonString());
+		return true;
 	}
 
 	[System.Runtime.InteropServices.DllImport("GameAssembly")] private static extern int mods_fix_stack();
