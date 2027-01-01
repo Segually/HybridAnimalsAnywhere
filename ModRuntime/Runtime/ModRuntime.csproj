@@ -9,8 +9,25 @@
     <!-- The runtime lives in the game's memory, below 256 MB, where the game's own part starts. -->
     <EmccExtraLDFlags>-sERROR_ON_UNDEFINED_SYMBOLS=0 -sWARN_ON_UNDEFINED_SYMBOLS=0 --post-js "$(MSBuildProjectDirectory)/memory.js" -sIMPORTED_MEMORY=1 -sINCOMING_MODULE_JS_API=wasmMemory,noExitRuntime,setStatus,monitorRunDependencies,onFree,INITIAL_MEMORY,stdin,stdout,stderr,ENVIRONMENT,mainScriptUrlOrBlob,extraStackTrace,print,printErr,instantiateWasm,onAbort,preInit,preRun,postRun,onRuntimeInitialized,noInitialRun,locateFile,wasmBinary,arguments,onExit,thisProgram,quit</EmccExtraLDFlags>
   </PropertyGroup>
+  <!-- Replaces a few libraries with changed ones. See Browser in Tool/Program.cs. -->
+  <Target Name="ChangeLibraries" AfterTargets="ResolveReferences;ComputeResolvedFilesToPublishList">
+    <PropertyGroup><ChangedLibraries>$(MSBuildProjectDirectory)/obj/changed/</ChangedLibraries></PropertyGroup>
+    <ItemGroup>
+      <_Change Include="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)%(Extension)' == 'System.Private.CoreLib.dll' or '%(Filename)%(Extension)' == 'Il2CppInterop.Runtime.dll' or '%(Filename)%(Extension)' == 'BepInEx.Core.dll' or '%(Filename)%(Extension)' == '0Harmony.dll' or '%(Filename)%(Extension)' == 'MonoMod.Utils.dll'" />
+      <_ChangePublished Include="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'System.Private.CoreLib.dll' or '%(Filename)%(Extension)' == 'Il2CppInterop.Runtime.dll' or '%(Filename)%(Extension)' == 'BepInEx.Core.dll' or '%(Filename)%(Extension)' == '0Harmony.dll' or '%(Filename)%(Extension)' == 'MonoMod.Utils.dll'" />
+    </ItemGroup>
+    <Exec Command="dotnet run --project &quot;$(MSBuildProjectDirectory)/../Tool&quot; -c Release -- browser &quot;$(ChangedLibraries)&quot; @(_Change->'&quot;%(FullPath)&quot;', ' ')" Condition="!Exists('$(ChangedLibraries)System.Private.CoreLib.dll') and '@(_Change)' != ''" />
+    <ItemGroup>
+      <ReferenceCopyLocalPaths Remove="@(_Change)" />
+      <ReferenceCopyLocalPaths Include="@(_Change->'$(ChangedLibraries)%(Filename)%(Extension)')" />
+      <ResolvedFileToPublish Remove="@(_ChangePublished)" />
+      <ResolvedFileToPublish Include="@(_ChangePublished->'$(ChangedLibraries)%(Filename)%(Extension)')" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <NativeFileReference Include="GameAssembly.c" />
+    <PackageReference Include="LZMA-SDK" Version="22.1.1" />
     <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.735" />
+    <PackageReference Include="BepInEx.Preloader.Core" Version="6.0.0-be.735" />
   </ItemGroup>
 </Project>

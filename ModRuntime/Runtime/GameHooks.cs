@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.JavaScript;
 using HarmonyLib;
 using HarmonyLib.Public.Patching;
 using Il2CppInterop.Common;
@@ -60,7 +59,7 @@ unsafe class GamePatcher : MethodPatcher
 	}
 }
 
-static unsafe partial class GameHooks
+static unsafe class GameHooks
 {
 	record struct Place(IntPtr Original, IntPtr Slot);
 	static readonly Dictionary<IntPtr, Place> places = new();
@@ -78,8 +77,6 @@ static unsafe partial class GameHooks
 
 	// Run, in the game's table of functions.
 	static IntPtr run;
-	[JSImport("shareFunction", "mods")] private static partial int ShareFunction(int function);
-
 	public static Hook Add(IntPtr pointer, MethodBase method)
 	{
 		if (places.Count == 0) FindPlaces();
@@ -89,7 +86,7 @@ static unsafe partial class GameHooks
 		if (!method.IsStatic) values = values.Prepend(method.DeclaringType);
 		var hook = new Hook { Original = place.Original, Name = name, Values = values.Select(t => new Value(t)).ToArray(), Result = new Value(AccessTools.GetReturnedType(method)) };
 		hooks.Add(hook);
-		if (run == IntPtr.Zero) run = ShareFunction((int)(IntPtr)(delegate* unmanaged<IntPtr, Target*, IntPtr, byte**, byte*, void>)&Run);
+		if (run == IntPtr.Zero) run = GameFunctions.ShareFunction((int)(IntPtr)(delegate* unmanaged<IntPtr, Target*, IntPtr, byte**, byte*, void>)&Run);
 		var target = (Target*)NativeMemory.Alloc((nuint)sizeof(Target));
 		*target = new Target { Pointer = run, VirtualPointer = run, Invoker = run, Hook = hooks.Count - 1 };
 		IL2CPP.il2cpp_field_static_set_value(place.Slot, &target);
@@ -98,7 +95,12 @@ static unsafe partial class GameHooks
 
 	static void FindPlaces()
 	{
-		IntPtr slots = IL2CPP.GetIl2CppClass("Assembly-CSharp.dll", "", "ModHooks");
+		foreach (string library in new[] { "Assembly-CSharp.dll", "UnityEngine.UI.dll" })
+			if (IL2CPP.GetIl2CppClass(library, "", "ModHooks") is var slots && slots != IntPtr.Zero) FindPlaces(slots);
+	}
+
+	static void FindPlaces(IntPtr slots)
+	{
 		IntPtr image = IL2CPP.il2cpp_class_get_image(slots);
 		IL2CPP.il2cpp_runtime_class_init(slots);
 		uint count = IL2CPP.il2cpp_image_get_class_count(image);

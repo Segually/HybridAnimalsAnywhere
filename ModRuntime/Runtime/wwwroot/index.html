@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mods - Hybrid Animals</title>
+<style>
+  body { font: 16px/1.5 sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; background: #1e2a1e; color: #f2f2ea; }
+  a { color: #ffd95e; }
+  li { display: flex; gap: .75rem; align-items: center; padding: .6rem 0; border-bottom: 1px solid #405540; }
+  li span { flex: 1; overflow-wrap: anywhere; }
+  ul { list-style: none; padding: 0; }
+  button, .add { font: inherit; padding: .35rem .8rem; border: 0; border-radius: 4px; background: #ffd95e; color: #222; cursor: pointer; }
+  .add:focus-within, button:focus-visible { outline: 3px solid #fff; }
+  .add input { position: absolute; opacity: 0; width: 1px; }
+</style>
+<h1>Mods</h1>
+<p>Add the same mod files (.dll) as on Android. Only add mods you trust: a mod can do anything the game can. They are kept in this browser, and changes work the next time the game starts.</p>
+<label class="add">Add a mod<input id="file" type="file" accept=".dll" multiple></label>
+<p id="message" role="status"></p>
+<ul id="mods"></ul>
+<p><a href="../">Play</a></p>
+<script type="module">
+import { addMods, listMods, removeMod, turnMod } from './files.js';
+
+const message = text => document.getElementById('message').textContent = text;
+
+async function show() {
+  const mods = await listMods();
+  document.getElementById('mods').replaceChildren(...mods.map(mod => {
+    const row = document.createElement('li'), name = document.createElement('span');
+    name.textContent = mod.name + (mod.on ? '' : ' (off)');
+    row.append(name, button(mod.on ? 'Turn off' : 'Turn on', mod, turnMod), button('Remove', mod, removeMod));
+    return row;
+  }));
+  if (!mods.length) document.getElementById('mods').textContent = 'No mods yet.';
+}
+
+function button(text, mod, action) {
+  const made = document.createElement('button');
+  made.textContent = text; made.setAttribute('aria-label', `${text} ${mod.name}`);
+  made.onclick = async () => { try { await action(mod); } catch (e) { message(`That didn't work: ${e.message}`); } await show(); };
+  return made;
+}
+
+async function add(files) {
+  try { message((await addMods(files)).text); } catch (e) { message(`That didn't work: ${e.message}`); }
+  await show();
+}
+
+document.getElementById('file').onchange = async ({ target }) => { await add([...target.files]); target.value = ''; };
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); add([...e.dataTransfer.files]); });
+await show();
+</script>
+</html>

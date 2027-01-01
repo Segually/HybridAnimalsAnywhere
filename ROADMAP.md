@@ -23,7 +23,7 @@ The game's own code currently has features copied from HAModHelper for HAMP serv
 
 ### Step 1: mods that use HAModHelper
 
-Run mods that only use the [HAModHelper](https://github.com/eris-webserv/HAModHelper) API: items, recipes, dialogue, settings, windows and messages between players. This needs our own version of the API, connected straight to the game, and a way to add, remove and turn off mods.
+Run mods that only use the [HAModHelper](https://github.com/eris-webserv/HAModHelper) API: items, recipes, dialogue, settings, windows and messages between players. The real, unmodified HAModHelper runs as a mod itself. This also needs a way to add, remove and turn off mods.
 
 **Done when:** a simple mod with an item, a recipe and a setting runs in a browser from the same DLL as on Android, and HAModHelper brings back the features from step 0.5.
 

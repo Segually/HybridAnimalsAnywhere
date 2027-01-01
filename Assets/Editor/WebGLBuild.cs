@@ -6,6 +6,7 @@ using UnityEditor;
 using UnityEditor.AddressableAssets.Settings;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
+using UnityEditor.UnityLinker;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 
@@ -77,28 +78,40 @@ public static class WebGLBuild
 
 	private static bool modded;
 
-	// Gives the game's methods places for mods' hooks, just before they are turned into WebAssembly.
-	private class AddHooks : IPostBuildPlayerScriptDLLs
+	// Keeps what mods may use of Unity, and gives the game's methods places for mods' hooks, just before they are turned
+	// into WebAssembly.
+	private class PrepareForMods : IUnityLinkerProcessor, IPostBuildPlayerScriptDLLs
 	{
 		public int callbackOrder => 0;
+
+		public string GenerateAdditionalLinkXmlFile(BuildReport report, UnityLinkerBuildPipelineData data)
+		{
+			if (!modded) return null;
+			string list = Path.GetFullPath("Temp/mods-link.xml");
+			RunTool("keep", list);
+			return list;
+		}
 
 		public void OnPostBuildPlayerScriptDLLs(BuildReport report)
 		{
 			if (!modded) return;
+			const string managed = "Temp/StagingArea/Data/Managed/";
 			string library = EditorApplication.applicationContentsPath + "/MonoBleedingEdge/lib/mono/unityaot-" + (Application.platform == RuntimePlatform.WindowsEditor ? "win32" : Application.platform == RuntimePlatform.OSXEditor ? "macos" : "linux");
-			string[] arguments =
-			{
-				"run", "-c", "Release", "--project", "ModRuntime/Tool", "--", "hooks", "Temp/StagingArea/Data/Managed/Assembly-CSharp.dll",
-				BuildPipeline.GetPlaybackEngineDirectory(BuildTarget.WebGL, BuildOptions.None) + "/Managed", library, library + "/Facades", "Assets/Plugins"
-			};
-			using (var tool = Process.Start(new ProcessStartInfo("dotnet", string.Join(" ", arguments.Select(a => "\"" + a + "\"")))
+			RunTool("hooks", managed + "Assembly-CSharp.dll;" + managed + "UnityEngine.UI.dll",
+				BuildPipeline.GetPlaybackEngineDirectory(BuildTarget.WebGL, BuildOptions.None) + "/Managed", library, library + "/Facades", "Assets/Plugins");
+		}
+
+		private static void RunTool(params string[] arguments)
+		{
+			var all = new[] { "run", "-c", "Release", "--project", "ModRuntime/Tool", "--" }.Concat(arguments);
+			using (var tool = Process.Start(new ProcessStartInfo("dotnet", string.Join(" ", all.Select(a => "\"" + a + "\"")))
 				{ UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true }))
 			{
 				var errors = tool.StandardError.ReadToEndAsync();
 				string output = tool.StandardOutput.ReadToEnd();
 				tool.WaitForExit();
-				if (tool.ExitCode != 0) throw new BuildFailedException("Adding hooks: " + output + errors.Result);
-				Debug.Log("MOD HOOKS: " + output);
+				if (tool.ExitCode != 0) throw new BuildFailedException("Preparing for mods: " + output + errors.Result);
+				Debug.Log("MODS: " + output);
 			}
 		}
 	}

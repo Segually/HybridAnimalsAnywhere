@@ -1,32 +1,24 @@
 #!/usr/bin/env bash
-# Builds the .NET runtime, the libraries and the test mod, and puts them next to the modded game. See README.md.
-# build.sh [mod.dll ...]   with no mods given, uses the test mod
+# Builds the .NET runtime and the libraries that mods use, and puts them next to the modded game. See README.md.
+# Mods are not part of this: they are added in the browser.
 set -euo pipefail
-
-mods=()
-for mod in "$@"; do mods+=("$(realpath "$mod")"); done
 cd "$(dirname "$0")"
-game=../Builds/WebGL-ModdedTest
+game=$(realpath "${GAME_BUILD:-../Builds/WebGL-ModdedTest}")
 [ -f "$game/index.html" ] || { echo "Build the modded game first: Build > WebGL (modded test)"; exit 1; }
 
 dotnet publish Runtime -c Release -v quiet --nologo
-# Building the test mod also makes the Android libraries that mods are built with.
+# Building a mod also makes the Android libraries that mods are built with.
 dotnet build TestMod -c Release -v quiet --nologo
-[ ${#mods[@]} -gt 0 ] || mods=("$PWD/TestMod/bin/Release/net10.0/TestMod.dll")
-
-android=${GAME_LIBRARIES:-$(ls -d "${XDG_CACHE_HOME:-$HOME/.cache}"/bepinex/game-libs/HybridAnimals.GameLibs.Android/2026.3.4/interop/*/ 2>/dev/null | head -1 || true)}
-[ -n "$android" ] || { echo "Can't find the Android libraries. Set GAME_LIBRARIES to their folder."; exit 1; }
 
 rm -rf "$game/mods"
-mkdir -p "$game/mods/libraries"
-dotnet run --project Tool -c Release -- libraries "$android" "$game/mods/libraries"
-cp -r Runtime/bin/Release/net10.0/publish/wwwroot/{_framework,mods.js} "$game/mods/"
-cp "${mods[@]}" "$game/mods/"
+mkdir -p "$game/mods/libraries" "$game/mods/core"
+dotnet run --project Tool -c Release -- libraries "$game/mods/libraries"
+cp -r Runtime/bin/Release/net10.0/publish/wwwroot/{_framework,*.js,index.html} "$game/mods/"
+packages=$(dotnet nuget locals global-packages --list | sed 's/^global-packages: //')
+cp "$packages"/bepinex.core/6.0.0-be.735/lib/netstandard2.0/BepInEx.Core.dll "$packages"/bepinex.unity.il2cpp/6.0.0-be.735/lib/net6.0/BepInEx.Unity.IL2CPP.dll "$game/mods/core/"
 
 # Lists file names as JSON.
 list() { local separator=""; printf '['; for file in "$@"; do printf '%s"%s"' "$separator" "$file"; separator=','; done; printf ']\n'; }
-names=(); for mod in "${mods[@]}"; do names+=("$(basename "$mod")"); done
-libraries=(); for library in "$game"/mods/libraries/*.dll; do libraries+=("$(basename "$library" .dll)"); done
-list "${names[@]}" > "$game/mods/mods.json"
-list "${libraries[@]}" > "$game/mods/libraries/list.json"
-echo "Ready: ${names[*]}"
+core=("$game"/mods/core/*.dll); list "${core[@]##*/}" > "$game/mods/core/list.json"
+libraries=("$game"/mods/libraries/*.dll); libraries=("${libraries[@]##*/}"); list "${libraries[@]%.dll}" > "$game/mods/libraries/list.json"
+echo "Ready. Add mods on the mods page, or drop them on the game."
