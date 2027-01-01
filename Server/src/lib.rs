@@ -2,6 +2,7 @@
 
 pub mod activity;
 pub mod config;
+mod fetch;
 pub mod parts;
 pub mod policy;
 pub mod protocol;

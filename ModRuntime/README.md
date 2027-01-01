@@ -43,10 +43,12 @@ There are two mods to try:
 - **Textures and models** in them that only phones can read are made again in a way that works everywhere (`GameAssets.cs`).
 - **Shaders** in those bundles only work on Android. Their materials get the game's shader with the same name, and the modded build includes the ones from Unity that mods often use (`ModShaders.cs`).
 - **Sounds** in those bundles are changed to Ogg or WAV when the game gives them to the browser (`GameSounds.cs`, `sounds.js`).
+- **Web requests** go to the website first. If the browser blocks the answer because the website doesn't allow other sites to read it, the [relay server](../Server/README.md) makes the request again, but only for websites on its list (`requests.js`).
 - **A few libraries are changed** while building, because browsers work differently. See `Browser` in `Tool/Program.cs`.
 
 ## What doesn't work yet
 
 - Hooks on constructors, generic methods, methods of structs, and anything outside the game's own code and Unity's UI.
 - A mod's own shaders, which aren't in the game. Their materials get the closest one that is, with the same picture and colour, so they may look different. Unity still logs an error for every Android shader that it loads.
+- Web requests that send something, such as `POST`, to websites that don't allow it, and any request to a website that blocks browsers and isn't on the relay's list.
 - Sounds in browsers that can't play Ogg Vorbis, such as older versions of Safari.

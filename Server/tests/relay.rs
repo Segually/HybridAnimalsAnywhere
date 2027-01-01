@@ -588,3 +588,165 @@ async fn activity_is_logged_without_secrets() {
     assert_eq!(left["serverPort"], game_address.port());
     assert!(left["durationMs"].is_u64());
 }
+
+/// A website that answers with its request, so tests can see what the relay sent.
+async fn website() -> SocketAddr {
+    let (listener, address) = listen().await;
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            tokio::spawn(async move {
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    request.push(stream.read_u8().await.unwrap());
+                }
+                let text = String::from_utf8(request).unwrap();
+                let (status, extra, body) = match text.split(' ').nth(1).unwrap() {
+                    "/away" => (
+                        "302 Found",
+                        "Location: http://example.com/\r\n",
+                        String::new(),
+                    ),
+                    "/moved" => ("302 Found", "Location: /echo\r\n", String::new()),
+                    "/missing" => ("404 Not Found", "", "nothing here".into()),
+                    "/large" => ("200 OK", "", "x".repeat(3 << 20)),
+                    "/slow" => {
+                        sleep(Duration::from_secs(600)).await;
+                        return;
+                    }
+                    _ => ("200 OK", "Set-Cookie: a=b\r\nX-Kept: yes\r\n", text.clone()),
+                };
+                let length = body.len();
+                let head = format!(
+                    "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {length}\r\n{extra}\r\n"
+                );
+                let _ = stream.write_all(head.as_bytes()).await;
+                if !text.starts_with("HEAD") {
+                    let _ = stream.write_all(body.as_bytes()).await;
+                }
+            });
+        }
+    });
+    address
+}
+
+/// The start, the contents and the last message of one request.
+async fn answer(ws: &mut Browser, id: u32) -> (Value, Vec<u8>, Value) {
+    let (mut start, mut body) = (Value::Null, Vec::new());
+    loop {
+        match timeout(Duration::from_secs(10), ws.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap()
+        {
+            Message::Text(text) => {
+                let reply: Value = serde_json::from_str(&text).unwrap();
+                assert_eq!(reply["id"], id);
+                if reply.get("status").is_some() {
+                    start = reply;
+                } else {
+                    return (start, body, reply);
+                }
+            }
+            Message::Binary(data) => {
+                assert_eq!(data[..4], id.to_le_bytes());
+                body.extend(&data[4..]);
+            }
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn blocked_web_requests_are_relayed() {
+    let site = website().await;
+    let relay = start(site, |c| {
+        c.fetch_sites = ["localhost".into()].into();
+        c.fetch_max_bytes = 2 << 20;
+    })
+    .await;
+    let (mut ws, ready) = hello(relay, json!({ "v": 1, "role": "fetch" })).await;
+    assert_eq!(ready["type"], "ready");
+    let mut id = 0;
+    let mut ask = async |method: &str, path: &str, follow: bool| {
+        id += 1;
+        let url = match path.strip_prefix('/') {
+            Some(_) => format!("http://localhost:{}{path}", site.port()),
+            None => path.into(),
+        };
+        let headers =
+            json!({ "Accept": "image/png", "Cookie": "secret", "Authorization": "secret" });
+        let request =
+            json!({ "id": id, "method": method, "url": url, "headers": headers, "follow": follow });
+        ws.send(Message::text(request.to_string())).await.unwrap();
+        answer(&mut ws, id).await
+    };
+
+    let (start, body, end) = ask("GET", "/echo", true).await;
+    let body = String::from_utf8(body).unwrap().to_lowercase();
+    assert_eq!(
+        (&start["status"], &end["done"]),
+        (&json!(200), &json!(true))
+    );
+    assert!(body.contains("accept: image/png") && !body.contains("secret"));
+    let headers = start["headers"].to_string();
+    assert!(headers.contains("x-kept") && !headers.contains("cookie"));
+
+    let (start, body, _) = ask("GET", "/missing", true).await;
+    assert_eq!(
+        (&start["status"], &body[..]),
+        (&json!(404), &b"nothing here"[..])
+    );
+    let (start, _, _) = ask("GET", "/moved", true).await;
+    assert_eq!(start["status"], 200);
+    assert!(start["url"].as_str().unwrap().ends_with("/echo"));
+    let (start, _, _) = ask("GET", "/moved", false).await;
+    assert_eq!(start["status"], 302);
+    let (start, body, end) = ask("HEAD", "/large", true).await;
+    assert_eq!(
+        (&start["status"], body.len(), &end["done"]),
+        (&json!(200), 0, &json!(true))
+    );
+
+    for (method, path, error) in [
+        ("GET", "/away", "not_allowed"),
+        ("GET", "http://example.com/", "not_allowed"),
+        ("GET", "http://127.0.0.1/", "not_allowed"),
+        ("POST", "/echo", "not_allowed"),
+        ("GET", "/large", "too_large"),
+    ] {
+        let (start, _, end) = ask(method, path, true).await;
+        assert!(start.is_null(), "{path}");
+        assert_eq!(end["error"], error, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn web_requests_can_be_cancelled_and_overlap() {
+    let site = website().await;
+    let relay = start(site, |c| c.fetch_sites = ["localhost".into()].into()).await;
+    let (mut ws, _) = hello(relay, json!({ "v": 1, "role": "fetch" })).await;
+    let request = |id: u32, path: &str| {
+        let url = format!("http://localhost:{}{path}", site.port());
+        Message::text(json!({ "id": id, "method": "GET", "url": url }).to_string())
+    };
+    // As many as run at once: only cancelling them makes room for the last one.
+    for id in 0..6 {
+        ws.send(request(id, "/slow")).await.unwrap();
+    }
+    ws.send(request(6, "/echo")).await.unwrap();
+    assert!(
+        timeout(Duration::from_millis(300), ws.next())
+            .await
+            .is_err()
+    );
+    for id in 0..6 {
+        ws.send(Message::text(
+            json!({ "id": id, "cancel": true }).to_string(),
+        ))
+        .await
+        .unwrap();
+    }
+    assert_eq!(answer(&mut ws, 6).await.2["done"], true);
+}

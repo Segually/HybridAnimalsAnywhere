@@ -1,6 +1,6 @@
 //! Accepts browsers and forwards bytes between them and the game's servers.
 //!
-//! The browser first sends `{"v":1,"role":"friend"|"game"|"ping","ip","port","session"}`
+//! The browser first sends `{"v":1,"role":"friend"|"game"|"ping"|"fetch","ip","port","session"}`
 //! and gets back `{"type":"ready","session"}` or `{"type":"error","code"}`. After that,
 //! binary messages are the game's own bytes, and text messages from the browser are the
 //! number of bytes it has processed since its last report.
@@ -9,6 +9,8 @@
 //! split up. The relay then sends the text `part:<file>` before the first bytes that refer to
 //! a file. If the browser can't download it, it sends `get:<file>` and receives the text
 //! `data:<file>` with the contents in the next binary message.
+//!
+//! What follows after the role "fetch" is in `fetch.rs`.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -45,6 +47,7 @@ use tokio_tungstenite::{
 use crate::{
     activity::Activity,
     config::Config,
+    fetch::Fetcher,
     parts,
     policy::{Grants, Sessions, resolve},
     protocol::{FriendReader, Kind},
@@ -72,6 +75,7 @@ struct Relay {
     sessions: Sessions,
     per_ip: Mutex<HashMap<IpAddr, usize>>,
     store: Option<Arc<Store>>,
+    fetcher: Arc<Fetcher>,
 }
 
 #[derive(Deserialize)]
@@ -109,7 +113,9 @@ pub async fn serve(listener: TcpListener, config: Arc<Config>) -> io::Result<()>
         });
     }
     let slots = Arc::new(Semaphore::new(config.max_connections));
+    let fetcher = Fetcher::new(config.clone()).map_err(io::Error::other)?;
     let relay = Arc::new(Relay {
+        fetcher: Arc::new(fetcher),
         config,
         sessions: Sessions::default(),
         per_ip: Mutex::default(),
@@ -179,6 +185,16 @@ impl Relay {
             Ok(Some(Ok(Message::Text(text)))) => serde_json::from_str::<Hello>(&text).ok(),
             _ => None,
         };
+        if hello
+            .as_ref()
+            .is_some_and(|hello| hello.v == VERSION && hello.role == "fetch")
+        {
+            let reply = serde_json::json!({ "type": "ready" }).to_string();
+            if let Ok(Ok(())) = timeout(limit, ws.send(Message::text(reply))).await {
+                self.fetcher.serve(ws, ip_slot.ip).await;
+            }
+            return;
+        }
         let store = self.store.as_ref().filter(|_| {
             hello
                 .as_ref()

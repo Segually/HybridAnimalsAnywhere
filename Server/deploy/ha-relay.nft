@@ -19,7 +19,8 @@ table inet ha_relay {
 
         # No mail or other system services, and nothing on this server or private networks.
         meta l4proto != tcp reject
-        tcp dport 0-1023 reject
+        # 443 is for the websites that mods may read.
+        tcp dport != 443 tcp dport 0-1023 reject
         fib daddr type local reject
         ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } reject
         ip6 daddr { ::1/128, fc00::/7, fe80::/10 } reject

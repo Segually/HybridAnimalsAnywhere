@@ -79,10 +79,12 @@ pub async fn resolve(config: &Config, host: &str, port: u16) -> Option<SocketAdd
     let addresses = tokio::net::lookup_host((host, port)).await.ok()?;
     addresses
         .map(|a| SocketAddr::new(a.ip().to_canonical(), a.port()))
-        .find(|a| {
-            !config.blocked_ips.contains(&a.ip())
-                && (config.allow_private_addresses || is_public(a.ip()))
-        })
+        .find(|a| may_connect(config, a.ip()))
+}
+
+pub fn may_connect(config: &Config, ip: IpAddr) -> bool {
+    let ip = ip.to_canonical();
+    !config.blocked_ips.contains(&ip) && (config.allow_private_addresses || is_public(ip))
 }
 
 fn is_public(ip: IpAddr) -> bool {

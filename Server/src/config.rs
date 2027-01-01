@@ -23,6 +23,10 @@ pub struct Config {
     pub parts_url: String,
     pub parts_max_bytes: u64,
     pub parts_max_age: Duration,
+    /// Websites that mods may read through the relay, such as `example.com` or `*.example.com`.
+    pub fetch_sites: HashSet<String>,
+    pub fetch_max_bytes: u64,
+    pub fetch_per_minute: u32,
     /// Where to log who plays and when. Without it, nothing is logged.
     pub activity_directory: Option<PathBuf>,
     /// Tests only: there is deliberately no environment variable for this.
@@ -50,6 +54,9 @@ impl Default for Config {
             parts_url: "/parts/".into(),
             parts_max_bytes: 2048 << 20,
             parts_max_age: Duration::from_secs(7 * 24 * 60 * 60),
+            fetch_sites: ["*.erisws.com".into()].into(),
+            fetch_max_bytes: 32 << 20,
+            fetch_per_minute: 300,
             allow_private_addresses: false,
         }
     }
@@ -71,6 +78,11 @@ impl Config {
         set_seconds(&mut c.connect_timeout, "HA_RELAY_CONNECT_TIMEOUT")?;
         set_seconds(&mut c.grant_lifetime, "HA_RELAY_GRANT_LIFETIME")?;
         set_seconds(&mut c.dead_after, "HA_RELAY_DEAD_AFTER")?;
+        set_list(&mut c.fetch_sites, "HA_RELAY_FETCH_SITES")?;
+        let mut megabytes = c.fetch_max_bytes >> 20;
+        set(&mut megabytes, "HA_RELAY_FETCH_MAX_MB")?;
+        c.fetch_max_bytes = megabytes.saturating_mul(1 << 20);
+        set(&mut c.fetch_per_minute, "HA_RELAY_FETCH_PER_MINUTE")?;
         c.parts_directory = directory("HA_RELAY_PARTS_DIR");
         c.activity_directory = directory("HA_RELAY_ACTIVITY_DIR");
         set(&mut c.parts_url, "HA_RELAY_PARTS_URL")?;

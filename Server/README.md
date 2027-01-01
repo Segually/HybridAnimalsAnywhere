@@ -6,6 +6,7 @@ Browsers can't open the TCP connections Hybrid Animals uses for multiplayer. Thi
 - Private addresses, ports below 1024 and the server's own IPs are always refused.
 - Large chunks are never refused. When a browser falls behind, the relay pauses until it catches up.
 - Packed items, which carry their own icon, texture and mesh, are sent as small references. Each different part is stored once as a file that browsers download and keep.
+- Mods can read a few listed websites through the relay when the browser blocks them. Only HTTPS, `GET` and `HEAD` work, and cookies and logins are never passed on.
 - Chat, login codes and join codes are never logged. Player names and addresses are only logged if you turn on the [activity log](#activity-log).
 
 ## Run it locally
@@ -39,6 +40,9 @@ All settings are environment variables. Times are in seconds.
 | `HA_RELAY_PARTS_URL` | `/parts/` | Where browsers download them |
 | `HA_RELAY_PARTS_MAX_MB` | `2048` | When it's full, new parts are sent the original way |
 | `HA_RELAY_PARTS_DAYS` | `7` | Delete parts nobody has used for this long. At least 1 |
+| `HA_RELAY_FETCH_SITES` | `*.erisws.com` | Websites that mods may read, separated by commas. `*.example.com` stands for everything below `example.com`, but not `example.com` itself. Empty turns it off |
+| `HA_RELAY_FETCH_MAX_MB` | `32` | The largest file |
+| `HA_RELAY_FETCH_PER_MINUTE` | `300` | Requests per player |
 | `HA_RELAY_ACTIVITY_DIR` | none | Where to keep the [activity log](#activity-log). Without it, there is none |
 | `HA_RELAY_MAX_CONNECTIONS` | `600` | A player in a world uses 2, plus a few short ones for pings |
 | `HA_RELAY_MAX_CONNECTIONS_PER_IP` | `32` | |
@@ -55,11 +59,11 @@ They include the player's IP address and account name, the server's address and 
 
 ## Set it up on a server
 
-Build on your own computer. The result is one file that runs on any 64-bit x86 Linux:
+Build on your own computer, which needs a C compiler such as `gcc`. The result is one file that runs on any 64-bit x86 Linux:
 
 ```sh
 rustup target add x86_64-unknown-linux-musl
-cargo build --release --target x86_64-unknown-linux-musl
+CC_x86_64_unknown_linux_musl=gcc cargo build --release --target x86_64-unknown-linux-musl
 ```
 
 Copy `target/x86_64-unknown-linux-musl/release/ha-relay` and the `deploy` folder to the server, then run there as root:

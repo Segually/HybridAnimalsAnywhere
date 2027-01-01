@@ -1,6 +1,7 @@
 // Starts .NET inside the game's memory and loads the mods in it.
 import { makeFunctions } from './functions.js';
 import { addMods, keepChanges, readAll } from './files.js';
+import { relayBlockedRequests } from './requests.js';
 import { changeSounds } from './sounds.js';
 import { notice, showDebugger, stuckLastTime, watchStart } from './safety.js';
 
@@ -20,6 +21,7 @@ export async function startModRuntime(game) {
 
   if (stuckLastTime() && confirm('The game did not finish starting last time. Start without mods this time?')) return { load() { } };
   const started = watchStart();
+  relayBlockedRequests();
 
   let runtime;
   const instantiated = ['instantiate', 'instantiateStreaming'].map(name => [name, WebAssembly[name]]);
