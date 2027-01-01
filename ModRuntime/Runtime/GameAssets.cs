@@ -7,7 +7,7 @@ using AssetRipper.TextureDecoder.Rgb.Formats;
 // Some things in Android's bundles don't work in browsers, so this makes them again:
 // - Models that have their points in a separate part, which the game doesn't read well there. They would look torn.
 // - Textures in formats that only phones can show. They would be black.
-// - Shaders only get a mark here, and the game replaces them. See ModShaders.cs.
+// - Shaders without a version for browsers. They only get a mark here, and the game replaces them. See ModShaders.cs.
 static class GameAssets
 {
 	// Unity's numbers for them.
@@ -40,11 +40,41 @@ static class GameAssets
 			int size = BinaryPrimitives.ReadInt32LittleEndian(data[(entry + 8)..]), type = BinaryPrimitives.ReadInt32LittleEndian(data[(entry + 12)..]);
 			at += 24;
 			var old = data.Slice((int)place, size);
-			if (types[type] == Shader) MarkShader(old);
+			if (types[type] == Shader && !ForBrowsers(old)) MarkShader(old);
 			var made = types[type] switch { Model => ChangeModel(data, old, findPart), Texture or Cubemap => ChangeTexture(data, old, findPart), _ => null };
 			if (made != null) found.Add((entry, made));
 		}
 		return found;
+	}
+
+	// Whether a shader has a version for OpenGL ES 3, which is what browsers use. Most mods only have the one for OpenGL ES 2.
+	// Its versions are listed after a long description of it: their kinds, then where each starts, its size, and its size unpacked.
+	static bool ForBrowsers(ReadOnlySpan<byte> shader)
+	{
+		const int Es3 = 9;
+		for (int start = 0; start + 8 <= shader.Length; start += 4)
+		{
+			int at = start, count = I32(shader, ref at);
+			if (count is < 1 or > 8 || at + count * 4 > shader.Length) continue;
+			bool found = false, list = true;
+			for (int i = 0; i < count; i++)
+			{
+				int kind = I32(shader, ref at);
+				found |= kind == Es3; list &= kind is >= 0 and < 32;
+			}
+			for (int part = 0; list && part < 3; part++)
+			{
+				list = at + 4 <= shader.Length && I32(shader, ref at) == count;
+				for (int i = 0; list && i < count; i++)
+				{
+					int pieces = at + 4 <= shader.Length ? I32(shader, ref at) : 0;
+					list = pieces > 0 && pieces <= (shader.Length - at) / 4;
+					for (; list && pieces > 0; pieces--) { int value = I32(shader, ref at); list = part == 0 ? value >= 0 : value > 0; }
+				}
+			}
+			if (list && at + 4 <= shader.Length && I32(shader, ref at) is > 0 and var size && size <= shader.Length - at) return found;
+		}
+		return false;
 	}
 
 	// Changes the first letter of the first description, which nothing in a game uses.
