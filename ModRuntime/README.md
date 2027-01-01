@@ -42,7 +42,7 @@ There are two mods to try:
 - **Mods' own components** are added to the game without changing its code (`GameClasses.cs`). When the game calls a mod's function or the other way around, a small piece of WebAssembly in between translates the call (`GameFunctions.cs`, `functions.js`).
 - **Asset bundles** for Android are changed while they load, so the game accepts them (`GameBundles.cs`).
 - **Textures and models** in them that only phones can read are made again in a way that works everywhere (`GameAssets.cs`).
-- **Shaders** in those bundles mostly only work on Android. Those with a version for OpenGL ES 3 also work in browsers and stay as they are. For the others, their materials get the game's shader with the same name, and the modded build includes the ones from Unity that mods often use (`ModShaders.cs`).
+- **Shaders** in those bundles are mostly written for OpenGL ES 2, and browsers use OpenGL ES 3. `GameShaders.cs` translates their text while the bundle loads. If a shader can't be translated, its materials get the game's shader with the same name, or else the closest one (`ModShaders.cs`).
 - **Sounds** in those bundles are changed to Ogg or WAV when the game gives them to the browser (`GameSounds.cs`, `sounds.js`).
 - **Web requests** go to the website first. If the browser blocks the answer because the website doesn't allow other sites to read it, the [relay server](../Server/README.md) makes the request again, but only for websites on its list (`requests.js`).
 - **Restarting:** mods that need a restart ask Android to close the app. Here the page loads again instead (`AppClosing.cs`).
@@ -51,6 +51,6 @@ There are two mods to try:
 ## What doesn't work yet
 
 - Hooks on constructors, generic methods, methods of structs, and anything outside the game's own code and Unity's UI.
-- A mod's own shaders without a version for OpenGL ES 3. Their materials get the closest one that the game has, with the same picture and colour, so they may look different. Unity still logs an error for every Android shader that it loads.
+- Mods' shaders that were only made for Vulkan. Their materials get the closest shader that the game has, with the same picture and colour, so they may look different.
 - Web requests that send something, such as `POST`, to websites that don't allow it, and any request to a website that blocks browsers and isn't on the relay's list.
 - Sounds in browsers that can't play Ogg Vorbis, such as older versions of Safari.

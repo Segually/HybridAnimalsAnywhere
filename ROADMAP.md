@@ -58,7 +58,7 @@ Mods come with asset bundles made for Android. They are rebuilt for the platform
 - **Starting faster:** most of those 5 seconds is .NET running the mods' own code, so that's what to speed up.
 - **Models, prefabs and text** should mostly work as they are.
 - **Textures and sounds** in formats the platform can't use are converted.
-- **Shaders** are replaced with the game's own copy, or translated.
+- **Shaders** are translated, or replaced with the game's closest one if that isn't possible.
 - **Code** starts out interpreted, and the parts that run most are compiled to WebAssembly.
 
 **Done when:** large mods run at a playable speed, without anyone converting a file by hand.
@@ -80,7 +80,6 @@ Mods come with asset bundles made for Android. They are rebuilt for the platform
 ### Not proven yet
 
 - How fast calls between a mod and the game are. Mods that do a lot every frame depend on it.
-- Translating shaders.
 - Prefabs that use the game's scripts or UI, such as windows. Asset GUIDs were changed in this project, so their references may have to be matched up again.
 
 ## Move to Unity 6.7

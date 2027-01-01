@@ -250,7 +250,7 @@ static class GameBundles
 		}
 	}
 
-	static void UnpackLz4(ReadOnlySpan<byte> from, Span<byte> to)
+	internal static void UnpackLz4(ReadOnlySpan<byte> from, Span<byte> to)
 	{
 		int at = 0, end = 0;
 		int Length(ReadOnlySpan<byte> from, int length) { if (length == 15) { byte more; do length += more = from[at++]; while (more == 255); } return length; }
