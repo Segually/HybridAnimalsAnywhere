@@ -57,8 +57,7 @@ public class CombatControl : MonoBehaviour, OrderedStart
 		{
 			return false;
 		}
-		bool personal_pvp = HampServer.personal_pvp && attacker != null && attacker == GameController.Instance.player;
-		if (!GameServerConnector.Instance.FullyInGame() || (!GameServerConnector.Instance.pvp_enabled && !personal_pvp))
+		if (!GameServerConnector.Instance.FullyInGame() || !GameServerConnector.Instance.pvp_enabled)
 		{
 			bool flag4;
 			if (defender == GameController.Instance.player)

@@ -154,7 +154,6 @@ public class CustomTeleporterControl : MonoBehaviour, OrderedStart
 	{
 		WindowPrefabsControl.Instance.DestroyScreen("Teleport-nonebuilt");
 		inventory_ctr.Instance.curr_crafting_list = null;
-		if (HampServer.RequestModPortals(0)) return;
 		inventory_ctr.Instance.goto_crafting_tab(hard_coded_skip_to_page);
 	}
 
@@ -559,7 +558,6 @@ public class CustomTeleporterControl : MonoBehaviour, OrderedStart
 
 	public void PressSearchForTeleporter()
 	{
-		HampServer.OnSearchOpened();
 		inventory_ctr.Instance.HideCraftingTab();
 		WindowControl.Instance.HideMiniwindowHeaders();
 		WindowPrefabsControl.Instance.CreateScreen("Teleport-search", WindowPrefabsControl.build_into_t.mini_window);
@@ -568,7 +566,6 @@ public class CustomTeleporterControl : MonoBehaviour, OrderedStart
 	public void PressBackOnTeleSearch()
 	{
 		WindowPrefabsControl.Instance.DestroyScreen("Teleport-search");
-		HampServer.OnSearchClosed();
 	}
 
 	public void PressBeginSearch()
@@ -602,7 +599,6 @@ public class CustomTeleporterControl : MonoBehaviour, OrderedStart
 			WindowPrefabsControl.Instance.GetObject("Teleport-save", "edit-tele-col-" + i).GetComponent<Image>().color = possible_colors[i];
 		}
 		TakeScreenshot(GameController.Instance.interacting_element_chunkX, GameController.Instance.interacting_element_chunkZ, GameController.Instance.interacting_element_innerX, GameController.Instance.interacting_element_innerZ, false);
-		HampServer.AddModPortalButton(mod_tele);
 	}
 
 	public Vector3 ClickedTeleposToVec3()

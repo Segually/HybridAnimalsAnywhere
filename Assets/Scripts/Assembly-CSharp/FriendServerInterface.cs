@@ -382,8 +382,9 @@ public class FriendServerInterface : MonoBehaviour, OrderedStart
 				windows.CreateScreen(PlayerData.Instance.GetGlobalShort("13_plus") == 0 ? "FRIENDS-13 plus" : "FRIENDS-register", WindowPrefabsControl.build_into_t.mini_window);
 				break;
 			case friend_window_screen.friend_list:
-				window.ShowMiniwindowHeaders();
+				window.HideMiniwindowHeaders();
 				windows.CreateScreen("FRIENDS-friends_list", WindowPrefabsControl.build_into_t.mini_window);
+				windows.GetTextMeshPro("FRIENDS-friends_list", "header").text = TranslationControl.Instance.TranslateGeneral("FRIEND LIST", "GUI");
 				windows.GetTextLegacy("FRIENDS-friends_list", "add").text = TranslationControl.Instance.TranslateGeneral("ADD FRIEND", "GUI");
 				windows.GetTextLegacy("FRIENDS-friends_list", "have no friends").text = TranslationControl.Instance.TranslateGeneral("Add your friends to play with them online!", "GUI");
 				window.miniwindow_header_L.text = "FRIENDS";
@@ -468,8 +469,6 @@ public class FriendServerInterface : MonoBehaviour, OrderedStart
 				break;
 		}
 		curr_screen = new_screen;
-		if (new_screen == friend_window_screen.friend_list) ModeratorMenu.Refresh();
-		else ModeratorMenu.Hide();
 	}
 
 	public void PressGifts()
@@ -606,7 +605,6 @@ public class FriendServerInterface : MonoBehaviour, OrderedStart
 
 	public void OnCloseFriendScreen()
 	{
-		ModeratorMenu.Hide();
 		if (curr_screen == friend_window_screen.register_screen || curr_screen == friend_window_screen.register_attempt) connector.Disconnect();
 		ChangeFriendScreen(friend_window_screen.none);
 	}
@@ -632,7 +630,6 @@ public class FriendServerInterface : MonoBehaviour, OrderedStart
 		}
 		WindowPrefabsControl.Instance.GetScreen("FRIENDS-friends_list").GetComponent<Scrollable>().SetScrollAreaMaxY(receiver.friends.Count < 4 ? 50f : receiver.friends.Count * 114f - 342f);
 		WindowPrefabsControl.Instance.GetObject("FRIENDS-friends_list", "gifts_button").SetActive(receiver.trophies.Count > 0);
-		HampServer.ShowFriendServerName();
 	}
 
 	private void HideHover()

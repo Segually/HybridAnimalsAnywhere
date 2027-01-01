@@ -168,7 +168,6 @@ public class GameServerReceiver : MonoBehaviour, OrderedStart
 
 	public void OnReceive(Packet incoming)
 	{
-		if (HampServer.ReceiveFromGameServer(incoming)) return;
 		if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != "Game")
 		{
 			if (connector.game_server_connection != null) connector.game_server_connection.Disconnect();
@@ -832,9 +831,16 @@ public class GameServerReceiver : MonoBehaviour, OrderedStart
 				else cached_teleporter_textures.Add(teleStr, sprite);
 				if ((int)WindowControl.Instance.curr_miniwindow != 3) return;
 				int index;
+#if UNITY_WEBGL && !UNITY_EDITOR
+				// A slot can be empty. Browsers don't catch that error, so the whole game would stop.
 				if (CustomTeleporterControl.Instance.teleporter_L?.tele_str == teleStr) index = 0;
 				else if (CustomTeleporterControl.Instance.teleporter_mid?.tele_str == teleStr) index = 1;
 				else if (CustomTeleporterControl.Instance.teleporter_R?.tele_str == teleStr) index = 2;
+#else
+				if (CustomTeleporterControl.Instance.teleporter_L.tele_str == teleStr) index = 0;
+				else if (CustomTeleporterControl.Instance.teleporter_mid.tele_str == teleStr) index = 1;
+				else if (CustomTeleporterControl.Instance.teleporter_R.tele_str == teleStr) index = 2;
+#endif
 				else return;
 				inventory_ctr.Instance.instantiated_crafting_slots[index].graphic.sprite = cached_teleporter_textures[teleStr];
 				return;

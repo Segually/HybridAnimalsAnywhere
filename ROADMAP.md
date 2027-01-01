@@ -15,11 +15,11 @@ A first test works: one unmodified DLL with a Harmony patch changes the menu in 
 
 The game's own code currently has features copied from HAModHelper for HAMP servers. Take them out first, so the game is closer to the original and the real HAModHelper can bring them back as a mod in step 1, without everything being there twice.
 
-- **Goes:** the mod portal and player portal tabs, the moderator menu, claim bypass, personal PvP, the friend server's name, and the real reason when you are kicked or banned.
-- **Stays:** everything multiplayer needs to connect, which is the community friend server and the browser relay, and fixes for bugs in the game itself.
+- **Goes:** the tabs between the friends list and public servers, the mod portal and player portal tabs, the moderator menu, claim bypass, personal PvP, the friend server's name, the real reason when you are kicked or banned, the community friend server on other platforms than browsers, and land claims for usernames with capital letters.
+- **Stays:** anything HAModHelper doesn't do, such as the browser relay and its friend server, which browsers can't connect without.
 - **Order:** the hosted game keeps these features until the mod can replace them, so players don't lose them in between.
 
-**Done when:** the game has no HAMP or HAModHelper features of its own and multiplayer still works without mods.
+**Done when:** the game has no HAMP or HAModHelper features of its own and multiplayer still works in browsers without mods.
 
 ### Step 1: mods that use HAModHelper
 

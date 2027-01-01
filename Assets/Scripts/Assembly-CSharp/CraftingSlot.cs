@@ -129,11 +129,9 @@ public class CraftingSlot : MonoBehaviour
 			break;
 		case WindowControl.miniwindow_type_t.teleport:
 		{
-			// Mod portals are on the left tab, but work like the online teleporters on the right one.
-			WindowControl.tab tab = HampServer.mod_portals_tab_open ? WindowControl.tab.right : WindowControl.Instance.curr_miniwindow_tab_selected;
 			int num = index + inventory_ctr.Instance.craft_PAGE * 3;
 			bool flag;
-			if (tab == WindowControl.tab.left)
+			if (WindowControl.Instance.curr_miniwindow_tab_selected == WindowControl.tab.left)
 			{
 				GameServerConnector.Instance.FullyInGame();
 				flag = CustomTeleporterControl.Instance.IsHardcodedTeleporterDiscovered(num);
@@ -142,9 +140,9 @@ public class CraftingSlot : MonoBehaviour
 			{
 				flag = true;
 			}
-			if (!GameServerConnector.Instance.FullyInGame() || tab != WindowControl.tab.right || GameServerConnector.Instance.is_host)
+			if (!GameServerConnector.Instance.FullyInGame() || WindowControl.Instance.curr_miniwindow_tab_selected != WindowControl.tab.right || GameServerConnector.Instance.is_host)
 			{
-				if (tab == WindowControl.tab.left)
+				if (WindowControl.Instance.curr_miniwindow_tab_selected == WindowControl.tab.left)
 				{
 					if (!CustomTeleporterControl.Instance.IsHardcodedTeleporterDiscovered(num))
 					{
