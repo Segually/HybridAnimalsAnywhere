@@ -2,6 +2,65 @@
 
 Future goals for this project, in no particular order. Nothing here has a set date.
 
+## Mods: one mod, every platform
+
+The goal is to run the mods people already make for the Android game, unmodified, on every platform this project supports. The same DLL should work on a phone and in a browser. Browsers come first because they are the hardest: they can't load a mod's DLL directly, and running code can't be patched.
+
+- **How:** the game loads a .NET 10 runtime next to itself, which can interpret a mod's DLL. Mods get libraries with the names and functions they expect, and those pass each call on to the game.
+- **Requirement:** nothing changes for people without mods. The runtime is only downloaded when it's needed, and the modded build stays separate from the normal one for as long as it makes the game bigger or slower.
+
+### Step 1: mods that use HAModHelper
+
+Run mods that only use the [HAModHelper](https://github.com/eris-webserv/HAModHelper) API: items, recipes, dialogue, settings, windows and messages between players. This needs our own version of the API, connected straight to the game, and a way to add, remove and turn off mods.
+
+**Done when:** a simple mod with an item, a recipe and a setting runs in a browser from the same DLL as on Android.
+
+### Step 2: hooks and the rest of BepInEx
+
+Support Harmony patches, a mod's own components, BepInEx configs and logs, and direct access to the game and Unity. Code can't be patched while it runs in a browser, so the build adds a place to hook into each of the game's methods.
+
+This step also includes:
+
+- **A mod debugger:** which mod hooks what, how long it takes and what went wrong.
+- **Mods that fail safely:** a broken mod is turned off and the game keeps running.
+- **Basic asset bundles**, the start of step 3, because most mods with hooks also bring their own models.
+
+**Done when:** a mod with hooks, NPCs, models and sounds of its own runs fully in a browser.
+
+### Step 3: rebuild mods on the fly
+
+Mods come with asset bundles made for Android. When a mod is added, its bundles are rebuilt in the background for the platform it's on, once, and kept for the next time.
+
+- **Models, prefabs and text** should mostly work as they are.
+- **Textures and sounds** in formats the platform can't use are converted.
+- **Shaders** are replaced with the game's own copy, or translated.
+- **Code** starts out interpreted, and the parts that run most are compiled to WebAssembly.
+
+**Done when:** large mods run at a playable speed, without anyone converting a file by hand.
+
+### Step 4: what this makes possible
+
+- **Mod links:** open a link and play with that mod, with nothing to install.
+- **Join and get the mods:** a server with mods offers the ones you're missing. Only with their authors' permission, and only after asking you.
+- **A code editor in the game:** write a mod, run it in your world and export a DLL that works on Android too.
+
+**Done when:** you can send someone a link and they're playing your mod.
+
+### Later, maybe
+
+- Turning mods on and off without restarting.
+- Hosting a modded world from a browser tab.
+- Recording a world and rewinding it, to find bugs.
+
+### Not proven yet
+
+- How fast calls between a mod and the game are. Mods that do a lot every frame depend on it.
+- Mods that read the game's memory directly. The game and the .NET runtime each have their own.
+- Translating shaders.
+- Prefabs that use the game's scripts or UI, such as windows. Asset GUIDs were changed in this project, so their references may have to be matched up again.
+
+The first thing to build is a small test of the whole idea: one unmodified DLL that loads in a browser, hooks one of the game's methods and changes something you can see.
+
 ## Move to Unity 6.7
 
 The project currently uses Unity 2021.3.45f1, the engine version the original game uses. The goal is to move it to Unity 6.7.
