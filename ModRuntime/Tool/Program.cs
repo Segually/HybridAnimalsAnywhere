@@ -272,7 +272,9 @@ static class Browser
 				case "System.Private.CoreLib": Callbacks(module); break;
 				case "Il2CppInterop.Runtime": Classes(module); break;
 				case "BepInEx.Core": Loader(module); break;
-				case "0Harmony" or "MonoMod.Utils": Variables(module); break;
+				case "0Harmony": Variables(module); Patches(module); break;
+				case "MonoMod.Utils": Variables(module); break;
+				case "AssetRipper.TextureDecoder": foreach (var m in module.GetTypes().SelectMany(t => t.Methods)) m.AggressiveInlining = false; break; // or compiling it needs more than 10 GB of memory
 				default: throw new ArgumentException("Nothing to change in " + file);
 			}
 			module.Write(Path.Combine(to, Path.GetFileName(file)));
@@ -302,6 +304,11 @@ static class Browser
 		}
 		Ask("ModFunctionPointer", Method(module, marshal.FullName, "GetFunctionPointerForDelegate", "Delegate"));
 		Ask("ModFunctionDelegate", Method(module, marshal.FullName, "GetDelegateForFunctionPointerInternal", "IntPtr", "RuntimeType"));
+
+		// Precompiled methods aren't in the list of callers, so there are none of .NET's own to skip. See GameAssembly.c.
+		var two = module.GetType("System.Diagnostics.StackTrace").Methods.Single(m => m.Name == "InitializeForCurrentThread").Body.Instructions.First(i => i.OpCode == OpCodes.Ldc_I4_2 && i.Next.OpCode == OpCodes.Add);
+		two.OpCode = OpCodes.Ldc_I4_0;
+		foreach (var method in module.GetTypes().SelectMany(t => t.Methods)) method.IsSynchronized = false;
 	}
 
 	// Both make .NET's LocalBuilder themselves, for hooks that rewrite a method. Newer versions of .NET have that under another name.
@@ -314,6 +321,20 @@ static class Browser
 				var find = new MethodReference("GetType", type, type); find.Parameters.Add(new ParameterDefinition(module.TypeSystem.String));
 				load.OpCode = OpCodes.Ldstr; load.Operand = "System.Reflection.Emit.RuntimeLocalBuilder"; load.Next.Operand = find;
 			}
+	}
+
+	static void Patches(ModuleDefinition module)
+	{
+		// Precompiled code can't start methods that are only for one thread at a time. There is only one here anyway.
+		foreach (var method in module.GetTypes().SelectMany(t => t.Methods)) method.IsSynchronized = false;
+
+		// PatchAll() looks for the mod that called it one step back, but precompiled code isn't part of those steps.
+		var all = module.GetType("HarmonyLib.Harmony").Methods.Single(m => m.Name == "PatchAll" && m.Parameters.Count == 0);
+		var patch = all.DeclaringType.Methods.Single(m => m.Name == "PatchAll" && m.Parameters.Count == 1 && m.Parameters[0].ParameterType.Name == "Assembly");
+		var runtime = new AssemblyNameReference("ModRuntime", new Version(1, 0, 0, 0)); module.AssemblyReferences.Add(runtime);
+		all.Body = new MethodBody(all); var il = all.Body.GetILProcessor();
+		il.Emit(OpCodes.Ldarg_0); il.Emit(OpCodes.Call, new MethodReference("Caller", patch.Parameters[0].ParameterType, new TypeReference("", "Mods", module, runtime)));
+		il.Emit(OpCodes.Call, patch); il.Emit(OpCodes.Ret);
 	}
 
 	// BepInEx notices changed files by their MD5, which .NET doesn't have in a browser.

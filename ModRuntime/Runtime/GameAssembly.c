@@ -32,3 +32,37 @@ int brk(void *to)
 	*emscripten_get_sbrk_ptr() = (uintptr_t)to;
 	return 0;
 }
+
+// What the code of mods sees as the code that called it. In a browser, .NET only looks at precompiled code for this and
+// finds nothing. The runtime can also list interpreted code, which mods are. Everything precompiled is left out.
+typedef int (*Walk)(void *method, int32_t native, int32_t il, int managed, void *data);
+extern void mono_stack_walk_no_il(Walk each, void *data);
+extern void **mono_get_runtime_callbacks(void);
+extern int mono_get_frame_info(int32_t skip, void **method, void **location, int32_t *il, int32_t *native);
+
+struct Search { int32_t left; void *method; int32_t native; };
+
+static int next(void *method, int32_t native, int32_t il, int managed, void *data)
+{
+	struct Search *search = data;
+	if (!managed || !method || search->left-- > 0) return 0;
+	search->method = method; search->native = native;
+	return 1;
+}
+
+// .NET counts three of its own methods, which aren't in the list because they are precompiled.
+static int frame(int32_t skip, void **method, void **location, int32_t *il, int32_t *native)
+{
+	struct Search search = { skip - 3, 0, 0 };
+	mono_stack_walk_no_il(next, &search);
+	*location = 0; *il = 0; *native = search.native; *method = search.method;
+	return search.method != 0;
+}
+
+int mods_fix_stack(void)
+{
+	void **callbacks = mono_get_runtime_callbacks();
+	for (int i = 0; i < 64; i++)
+		if (callbacks[i] == (void *)mono_get_frame_info) { callbacks[i] = (void *)frame; return 1; }
+	return 0;
+}

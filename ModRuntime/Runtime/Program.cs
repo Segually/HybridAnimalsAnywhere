@@ -35,6 +35,9 @@ public static partial class Mods
 
 	public static string Checksum(Stream file) => Convert.ToHexStringLower(SHA256.HashData(file));
 
+	// The mod that called Harmony. See Patches in Tool/Program.cs.
+	public static Assembly Caller() => new System.Diagnostics.StackTrace().GetFrames().Select(f => f.GetMethod()?.Module.Assembly).First(a => a != null && a != typeof(Harmony).Assembly && a != typeof(Mods).Assembly);
+
 	// Mods may ask for another version of a library than the one here.
 	internal static Assembly Find(string name)
 	{
@@ -101,9 +104,12 @@ public static partial class Mods
 		library.GetType("UniverseLib.Config.ConfigManager")?.GetProperty("Allow_UI_Selection_Outside_UIBase")?.SetValue(null, true);
 	}
 
+	[System.Runtime.InteropServices.DllImport("GameAssembly")] private static extern int mods_fix_stack();
+
 	[JSExport]
 	internal static void Load()
 	{
+		if (mods_fix_stack() == 0) Console.WriteLine("Mods can't see what calls them.");
 		Directory.CreateDirectory(Root + "core");
 		Directory.CreateDirectory(Game + "HybridAnimals_Data/Managed");
 		Paths.SetExecutablePath(Game + "HybridAnimals.exe", Root.TrimEnd('/'));

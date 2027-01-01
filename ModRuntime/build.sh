@@ -6,13 +6,15 @@ cd "$(dirname "$0")"
 game=$(realpath "${GAME_BUILD:-../Builds/WebGL-ModdedTest}")
 [ -f "$game/index.html" ] || { echo "Build the modded game first: Build > WebGL (modded test)"; exit 1; }
 
-dotnet publish Runtime -c Release -v quiet --nologo
 # Building a mod also makes the Android libraries that mods are built with.
 dotnet build TestMod -c Release -v quiet --nologo
 
 rm -rf "$game/mods"
+# The changed libraries are kept between builds, but not if the changes are different now.
+[ Tool/Program.cs -nt Runtime/obj/changed/System.Private.CoreLib.dll ] && rm -rf Runtime/obj/changed
 mkdir -p "$game/mods/libraries" "$game/mods/core"
 dotnet run --project Tool -c Release -- libraries "$game/mods/libraries"
+GameLibraries="$game/mods/libraries" dotnet publish Runtime -c Release -v quiet --nologo
 cp -r Runtime/bin/Release/net10.0/publish/wwwroot/{_framework,*.js,index.html} "$game/mods/"
 packages=$(dotnet nuget locals global-packages --list | sed 's/^global-packages: //')
 cp "$packages"/bepinex.core/6.0.0-be.735/lib/netstandard2.0/BepInEx.Core.dll "$packages"/bepinex.unity.il2cpp/6.0.0-be.735/lib/net6.0/BepInEx.Unity.IL2CPP.dll "$game/mods/core/"

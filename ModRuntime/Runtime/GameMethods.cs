@@ -7,13 +7,21 @@ using Il2CppInterop.Runtime;
 public static class GameMethods
 {
 	static string Text(IntPtr p) => Marshal.PtrToStringUTF8(p);
-	static string Plain(string s) => Regex.Replace(s, "[^A-Za-z0-9_]", "_").TrimStart('_');
-	static string PlainType(string s) => Regex.Replace(s.Replace(" ", ""), "[^A-Za-z0-9_.,<>\\[\\]&*]", "_");
+	// Mods look up thousands of methods while they start, so these don't use Regex.
+	static string Plain(string s) => Replace(s, "_").TrimStart('_');
+	static string PlainType(string s) => Replace(s.Replace(" ", ""), "_.,<>[]&*");
+	static string Replace(string s, string allowed) => string.Create(s.Length, (s, allowed), static (to, from) =>
+	{
+		for (int i = 0; i < to.Length; i++) to[i] = char.IsAsciiLetterOrDigit(from.s[i]) || from.allowed.Contains(from.s[i]) ? from.s[i] : '_';
+	});
+
+	static readonly Dictionary<IntPtr, string> typeNames = new();
+	static string NameOf(IntPtr type) => typeNames.TryGetValue(type, out string name) ? name : typeNames[type] = PlainType(Text(IL2CPP.il2cpp_type_get_name(type)));
 
 	// 2 for the same type. 1 if only the part before "<" is the same: the game may have List<string> where a library has List<T>.
 	static int Score(IntPtr type, string name)
 	{
-		string found = PlainType(Text(IL2CPP.il2cpp_type_get_name(type)));
+		string found = NameOf(type);
 		return found == name ? 2 : found.Contains('<') && name.Contains('<') && found[..found.IndexOf('<')] == name[..name.IndexOf('<')] ? 1 : 0;
 	}
 
@@ -77,7 +85,7 @@ public static class GameMethods
 		if (type == IntPtr.Zero) return IL2CPP.GetIl2CppMethodByToken(type, number);
 		bool generic = name.Contains('`'); // the name of a method with <T> ends with a number
 		string plain = Plain(generic ? name[..name.IndexOf('`')] : name); string[] types = signature?.Split('|');
-		IntPtr best = Search(type, plain, types, generic, s => s);
+		IntPtr best = Search(type, plain, types, generic, null);
 		if (best == IntPtr.Zero && PlainWithoutNumber(plain) is var other && other != plain) best = Search(type, other, types, generic, PlainWithoutNumber);
 		if (best != IntPtr.Zero) return best;
 		var none = (IntPtr)NativeMemory.AllocZeroed(256); // instead of the game's MethodInfo
@@ -85,14 +93,30 @@ public static class GameMethods
 		return none;
 	}
 
-	static IntPtr Search(IntPtr type, string plain, string[] types, bool generic, Func<string, string> change)
+	// The methods of a type by name. A library looks up all methods of a type one after another, so only the last one is kept.
+	static IntPtr listed;
+	static readonly Dictionary<string, List<IntPtr>> methods = new();
+	static void List(IntPtr type)
 	{
-		IntPtr best = IntPtr.Zero; int bestScore = -1;
+		if (listed == type) return;
+		methods.Clear(); listed = type;
 		IntPtr at = IntPtr.Zero, method;
 		while ((method = IL2CPP.il2cpp_class_get_methods(type, ref at)) != IntPtr.Zero)
 		{
-			string found = Text(IL2CPP.il2cpp_method_get_name(method));
-			if (found.Contains("$orig$") || change(Plain(found)) != plain) continue;
+			string name = Text(IL2CPP.il2cpp_method_get_name(method)); if (name.Contains("$orig$")) continue;
+			name = Plain(name);
+			if (!methods.TryGetValue(name, out var same)) methods[name] = same = new();
+			same.Add(method);
+		}
+	}
+
+	static IntPtr Search(IntPtr type, string plain, string[] types, bool generic, Func<string, string> change)
+	{
+		IntPtr best = IntPtr.Zero; int bestScore = -1;
+		List(type);
+		IEnumerable<IntPtr> possible = change == null ? methods.GetValueOrDefault(plain) ?? [] : methods.Where(m => change(m.Key) == plain).SelectMany(m => m.Value);
+		foreach (IntPtr method in possible)
+		{
 			int score = 0;
 			if (types != null)
 			{

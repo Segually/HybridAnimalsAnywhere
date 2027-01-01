@@ -12,8 +12,8 @@ You need:
 Then:
 
 1. In Unity, select **Build > WebGL (modded test)**. The game is built into `Builds/WebGL-ModdedTest`.
-2. Run `ModRuntime/build.sh`. It adds the .NET runtime and the libraries that mods use.
-3. Serve `Builds/WebGL-ModdedTest` with a web server.
+2. Run `ModRuntime/build.sh`. It adds the .NET runtime and the libraries that mods use. The first time takes about 10 minutes and up to 8 GB of memory, because it compiles .NET to WebAssembly. After that, only what changed is compiled again. To try changes faster, set `EmccLinkOptimizationFlag=-O1`, which makes the result bigger.
+3. Serve `Builds/WebGL-ModdedTest` with a web server. Online, it should compress `dotnet.native.wasm`, which is over 60 MB without compression and about 12 MB with it.
 
 ## Add mods
 
@@ -34,7 +34,8 @@ There are two mods to try:
 
 ## How it works
 
-- **The runtime** (`Runtime`) is .NET 10 with its interpreter, and lives inside the game's own memory. The game starts at 256 MB and .NET gets everything below. Mods read and write the game's objects directly, as they do on Android.
+- **The runtime** (`Runtime`) is .NET 10, and lives inside the game's own memory. The game starts at 256 MB and .NET gets everything below. Mods read and write the game's objects directly, as they do on Android.
+- **Compiled or interpreted:** what is the same for every mod is compiled to WebAssembly during the build: most of .NET that mods need to start, Harmony, BepInEx and this runtime (`ChooseCompiled` in `ModRuntime.csproj`). Mods themselves and the game's libraries are interpreted.
 - **The libraries** that mods use are the ones from Android. They look up the game's methods by number, and the numbers differ between builds, so `Tool` changes them to use names.
 - **Hooks** can't change code that's already running in a browser. Instead, `Tool` gives each of the game's methods a place for a hook during the build, and Harmony patches go there (`GameHooks.cs`).
 - **BepInEx** is the real one. It loads mods from files in memory, and its settings are kept in the browser, apart from the game's saves (`files.js`).
