@@ -66,7 +66,6 @@ Mods come with asset bundles made for Android. They are rebuilt for the platform
 ### Step 4: what this makes possible
 
 - **Mod links:** open a link and play with that mod, with nothing to install.
-- **Join and get the mods:** a server with mods offers the ones you're missing. Only with their authors' permission, and only after asking you.
 - **A code editor in the game:** write a mod, run it in your world and export a DLL that works on Android too.
 
 **Done when:** you can send someone a link and they're playing your mod.
