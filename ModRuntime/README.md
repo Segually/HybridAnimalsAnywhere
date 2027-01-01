@@ -44,6 +44,7 @@ There are two mods to try:
 - **Shaders** in those bundles only work on Android. Their materials get the game's shader with the same name, and the modded build includes the ones from Unity that mods often use (`ModShaders.cs`).
 - **Sounds** in those bundles are changed to Ogg or WAV when the game gives them to the browser (`GameSounds.cs`, `sounds.js`).
 - **Web requests** go to the website first. If the browser blocks the answer because the website doesn't allow other sites to read it, the [relay server](../Server/README.md) makes the request again, but only for websites on its list (`requests.js`).
+- **Restarting:** mods that need a restart ask Android to close the app. Here the page loads again instead (`AppClosing.cs`).
 - **A few libraries are changed** while building, because browsers work differently. See `Browser` in `Tool/Program.cs`.
 
 ## What doesn't work yet

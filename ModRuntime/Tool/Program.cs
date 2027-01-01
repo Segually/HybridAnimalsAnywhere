@@ -168,10 +168,27 @@ static class Libraries
 					call.Operand = find; changed = true; total++;
 				}
 			}
+			if (module.Assembly.Name.Name == "UnityEngine.AndroidJNIModule") { AddClosing(module, find.DeclaringType); changed = true; }
 			if (changed) { if (!module.AssemblyReferences.Contains(loader)) module.AssemblyReferences.Add(loader); module.Write(Path.Combine(to, Path.GetFileName(path))); }
 			else File.Copy(path, Path.Combine(to, Path.GetFileName(path)), true);
 		}
 		Console.WriteLine($"{total} lookups now use names.");
+	}
+
+	// Mods ask Android to close the app, for a restart. A browser has no Android, so nothing would happen. See AppClosing.cs.
+	static void AddClosing(ModuleDefinition module, TypeReference game)
+	{
+		foreach (var type in new[] { "UnityEngine.AndroidJNI", "UnityEngine.AndroidJNISafe" }.Select(module.GetType))
+			foreach (var (name, ask, argument, result) in new[] { ("GetMethodID", "FindClosing", 1, module.TypeSystem.IntPtr), ("CallVoidMethod", "Close", 1, module.TypeSystem.Boolean) })
+				foreach (var method in type.Methods.Where(m => m.Name == name))
+				{
+					var ours = new MethodReference(ask, result, new TypeReference("", "AppClosing", module, game.Scope)); ours.Parameters.Add(new ParameterDefinition(method.Parameters[argument].ParameterType));
+					var il = method.Body.GetILProcessor(); var first = method.Body.Instructions[0];
+					void Add(Instruction i) => il.InsertBefore(first, i);
+					Add(il.Create(OpCodes.Ldarg, method.Parameters[argument])); Add(il.Create(OpCodes.Call, ours));
+					if (name == "GetMethodID") { Add(il.Create(OpCodes.Dup)); Add(il.Create(OpCodes.Brtrue, method.Body.Instructions.Last(i => i.OpCode == OpCodes.Ret))); Add(il.Create(OpCodes.Pop)); }
+					else { Add(il.Create(OpCodes.Brfalse, first)); Add(il.Create(OpCodes.Ret)); }
+				}
 	}
 
 	// What the libraries use to reach the game, and what they use instead. See GameMethods.cs.

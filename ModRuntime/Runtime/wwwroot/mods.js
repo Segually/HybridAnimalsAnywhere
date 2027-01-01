@@ -1,6 +1,6 @@
 // Starts .NET inside the game's memory and loads the mods in it.
 import { makeFunctions } from './functions.js';
-import { addMods, keepChanges, readAll } from './files.js';
+import { addMods, keepChanges, readAll, restart } from './files.js';
 import { relayBlockedRequests } from './requests.js';
 import { changeSounds } from './sounds.js';
 import { notice, showDebugger, stuckLastTime, watchStart } from './safety.js';
@@ -48,7 +48,7 @@ export async function startModRuntime(game) {
   game.memory.grow = function (pages) { const before = grow.call(this, pages); api.Module.refreshMemory(); return before; };
 
   const exports = await api.getAssemblyExports('ModRuntime');
-  api.setModuleImports('mods', makeFunctions(game, runtime.exports.__indirect_function_table, size => api.Module._malloc(size)));
+  api.setModuleImports('mods', { restart, ...makeFunctions(game, runtime.exports.__indirect_function_table, size => api.Module._malloc(size)) });
   await api.runMain();
   const { Mods } = exports;
 

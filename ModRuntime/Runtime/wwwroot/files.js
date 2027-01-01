@@ -17,6 +17,10 @@ export async function readAll() {
   return new Map(paths.map((path, i) => [path, all[i]]));
 }
 
+let saveAll;
+// After the mod that asked for it is done.
+export const restart = () => setTimeout(async () => { try { await saveAll?.(); } finally { location.reload(); } });
+
 // Saves what mods changed while the game runs.
 export function keepChanges(Mods) {
   const save = () => {
@@ -24,6 +28,8 @@ export function keepChanges(Mods) {
     const files = database.transaction('files', 'readwrite').objectStore('files');
     for (const path of changes) path.startsWith('-') ? files.delete(path.slice(1)) : files.put(Mods.Read(path), path);
   };
+  // Waits until everything is saved: this transaction only starts after the ones before it.
+  saveAll = async () => { save(); await promise((await store('readwrite')).count()); };
   setInterval(save, 3000);
   addEventListener('pagehide', save);
 }
