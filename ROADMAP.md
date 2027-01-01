@@ -55,24 +55,17 @@ Mods can request any website on Android, but a browser only lets them read from 
 
 Mods come with asset bundles made for Android. They are rebuilt for the platform it's on while the mod loads. Keeping the result for the next time isn't worth it: with four mods, two of them large, rebuilding took about 0.6 of the 5 seconds that the mods needed to start.
 
-- **Starting faster:** most of those 5 seconds is .NET running the mods' own code, so that's what to speed up.
+- **Starting faster:** the mod loader and the busiest parts of .NET are compiled to WebAssembly. Mods themselves stay interpreted.
 - **Models, prefabs and text** should mostly work as they are.
 - **Textures and sounds** in formats the platform can't use are converted.
 - **Shaders** are translated, or replaced with the game's closest one if that isn't possible.
-- **Code** starts out interpreted, and the parts that run most are compiled to WebAssembly.
 
 **Done when:** large mods run at a playable speed, without anyone converting a file by hand.
-
-### Step 4: what this makes possible
-
-- **Mod links:** open a link and play with that mod, with nothing to install.
-- **A code editor in the game:** write a mod, run it in your world and export a DLL that works on Android too.
-
-**Done when:** you can send someone a link and they're playing your mod.
 
 ### Later, maybe
 
 - **Hooks on constructors**, no set date. Mods that hook one, such as BackPort Content, can't start in a browser yet. The modded build has to add places for hooks to constructors too, without breaking the objects that Unity makes itself.
+- **Compiling mods to WebAssembly.** With four mods, interpreting them took about 0.5 seconds of the start and 2% of the time while playing, so it isn't worth it yet. A mod that does a lot every frame could change that.
 - Turning mods on and off without restarting.
 - Hosting a modded world from a browser tab.
 - Recording a world and rewinding it, to find bugs.
