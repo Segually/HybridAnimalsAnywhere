@@ -11,11 +11,21 @@ A first test works: one unmodified DLL with a Harmony patch changes the menu in 
 - **How:** the game loads a .NET 10 runtime next to itself, which can interpret a mod's DLL. It shares the game's memory, so mods use the same libraries as on Android and reach the game's objects directly.
 - **Requirement:** nothing changes for people without mods. The runtime is only downloaded when it's needed, and the modded build stays separate from the normal one for as long as it makes the game bigger or slower.
 
+### Step 0.5: move the HAMP and HAModHelper features out of the game
+
+The game's own code currently has features copied from HAModHelper for HAMP servers. Take them out first, so the game is closer to the original and the real HAModHelper can bring them back as a mod in step 1, without everything being there twice.
+
+- **Goes:** the mod portal and player portal tabs, the moderator menu, claim bypass, personal PvP, the friend server's name, and the real reason when you are kicked or banned.
+- **Stays:** everything multiplayer needs to connect, which is the community friend server and the browser relay, and fixes for bugs in the game itself.
+- **Order:** the hosted game keeps these features until the mod can replace them, so players don't lose them in between.
+
+**Done when:** the game has no HAMP or HAModHelper features of its own and multiplayer still works without mods.
+
 ### Step 1: mods that use HAModHelper
 
 Run mods that only use the [HAModHelper](https://github.com/eris-webserv/HAModHelper) API: items, recipes, dialogue, settings, windows and messages between players. This needs our own version of the API, connected straight to the game, and a way to add, remove and turn off mods.
 
-**Done when:** a simple mod with an item, a recipe and a setting runs in a browser from the same DLL as on Android.
+**Done when:** a simple mod with an item, a recipe and a setting runs in a browser from the same DLL as on Android, and HAModHelper brings back the features from step 0.5.
 
 ### Step 2: hooks and the rest of BepInEx
 
