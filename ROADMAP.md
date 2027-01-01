@@ -53,8 +53,9 @@ Mods can request any website on Android, but a browser only lets them read from 
 
 ### Step 3: rebuild mods on the fly
 
-Mods come with asset bundles made for Android. When a mod is added, its bundles are rebuilt in the background for the platform it's on, once, and kept for the next time.
+Mods come with asset bundles made for Android. They are rebuilt for the platform it's on while the mod loads. Keeping the result for the next time isn't worth it: with four mods, two of them large, rebuilding took about 0.6 of the 5 seconds that the mods needed to start.
 
+- **Starting faster:** most of those 5 seconds is .NET running the mods' own code, so that's what to speed up.
 - **Models, prefabs and text** should mostly work as they are.
 - **Textures and sounds** in formats the platform can't use are converted.
 - **Shaders** are replaced with the game's own copy, or translated.
@@ -72,6 +73,7 @@ Mods come with asset bundles made for Android. When a mod is added, its bundles 
 
 ### Later, maybe
 
+- **Hooks on constructors**, no set date. Mods that hook one, such as BackPort Content, can't start in a browser yet. The modded build has to add places for hooks to constructors too, without breaking the objects that Unity makes itself.
 - Turning mods on and off without restarting.
 - Hosting a modded world from a browser tab.
 - Recording a world and rewinding it, to find bugs.
