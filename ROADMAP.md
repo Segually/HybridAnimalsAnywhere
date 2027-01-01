@@ -39,6 +39,18 @@ This step also includes:
 
 **Done when:** a mod with hooks, NPCs, models and sounds of its own runs fully in a browser.
 
+### Step 2.5: web requests that browsers block
+
+Mods can request any website on Android, but a browser only lets them read from sites that allow it (CORS). HAModHelper's mod browser doesn't work because of this. When a mod's request fails in a browser, the [relay server](Server/README.md) makes it instead.
+
+- **Only when needed:** the browser always tries by itself first. Requests that work never go through the relay.
+- **Only sites on a list:** the relay refuses everything else, so it can't be used as an open proxy. The list is a setting and starts with `*.erisws.com`, which has the mod browser's files.
+- **Only safe requests:** HTTPS on the normal port, and only reading (`GET` and `HEAD`). A blocked request may still have reached the site, so sending it again could do something twice. Cookies and logins are never passed on.
+- **The relay's own rules still count:** no private addresses, also not after a redirect, and limits on size, time and requests per player.
+- **Mods don't notice:** the same DLL uses the same `HttpClient` as on Android and gets the site's real answer, including its errors.
+
+**Done when:** HAModHelper's mod browser shows its list, icons and descriptions in a browser and can install a mod, and a request to a site that isn't on the list is refused.
+
 ### Step 3: rebuild mods on the fly
 
 Mods come with asset bundles made for Android. When a mod is added, its bundles are rebuilt in the background for the platform it's on, once, and kept for the next time.
