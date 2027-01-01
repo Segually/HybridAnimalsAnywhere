@@ -21,7 +21,7 @@ static class GameBundles
 			var memory = Replace<FromMemory>($"LoadFromMemory{async}_Internal(System.Byte[],System.UInt32)", original => (file, crc) =>
 			{
 				IntPtr changed = Convert(file);
-				return Remember(changed == file ? original(file, crc) : original(changed, 0));
+				return changed == file ? original(file, crc) : Remember(original(changed, 0));
 			});
 			// Files of mods are only in .NET's memory.
 			Replace<FromFile>($"LoadFromFile{async}_Internal(System.String,System.UInt32,System.UInt64)", original => (path, crc, offset) =>
@@ -38,15 +38,33 @@ static class GameBundles
 		foreach (string kind in new[] { "LoadAsset", "LoadAssetWithSubAssets" })
 		{
 			var load = Marshal.GetDelegateForFunctionPointer<Load>(IL2CPP.il2cpp_resolve_icall($"UnityEngine.AssetBundle::{kind}_Internal(System.String,System.Type)"));
+			Replace<Load>(kind + "_Internal(System.String,System.Type)", original => (bundle, name, type) =>
+			{
+				return fromMods.Contains(Native(bundle)) ? LoadNow(original, bundle, name, type) : original(bundle, name, type);
+			});
 			Replace<Load>(kind + "Async_Internal(System.String,System.Type)", original => (bundle, name, type) =>
 			{
-				if (fromMods.Contains(Native(bundle))) load(bundle, name, type);
+				if (fromMods.Contains(Native(bundle))) LoadNow(load, bundle, name, type);
 				return original(bundle, name, type);
 			});
 		}
 	}
 
-	// The bundles of mods and the requests for them, by the engine's own address, which comes first in both.
+	// The game replaces the shaders that came with it at the end of the frame. See ModShaders.cs.
+	static IntPtr LoadNow(Load load, IntPtr bundle, IntPtr name, IntPtr type)
+	{
+		IntPtr loaded = load(bundle, name, type);
+		LookAtShaders();
+		return loaded;
+	}
+
+	static unsafe void LookAtShaders()
+	{
+		IntPtr error = IntPtr.Zero;
+		GameMethods.Invoke(IL2CPP.il2cpp_class_get_method_from_name(IL2CPP.GetIl2CppClass("Assembly-CSharp.dll", "", "ModShaders"), "Look", 0), IntPtr.Zero, null, ref error);
+	}
+
+	// The bundles made for Android and the requests for them, by the engine's own address, which comes first in both.
 	static readonly HashSet<IntPtr> fromMods = new();
 	static unsafe IntPtr Native(IntPtr o) => o == IntPtr.Zero ? o : ((IntPtr*)o)[2];
 	static IntPtr Remember(IntPtr o) { if (o != IntPtr.Zero) fromMods.Add(Native(o)); return o; }
@@ -128,12 +146,13 @@ static class GameBundles
 			i += 2; at += blocks[b].Packed;
 		}
 		var nodes = info.AsSpan(i); uint count = U32(info, ref i);
-		var assets = new List<int>();
+		var assets = new List<int>(); var files = new Dictionary<string, (int Start, int Size, int Entry)>(); int nodesAt = infoSize - nodes.Length;
 		for (uint n = 0; n < count; n++)
 		{
-			long start = BinaryPrimitives.ReadInt64BigEndian(info.AsSpan(i)); i += 16;
-			if ((U32(info, ref i) & 4) != 0) assets.Add((int)start);
-			while (info[i++] != 0) { }
+			int entry = i - nodesAt, start = (int)BinaryPrimitives.ReadInt64BigEndian(info.AsSpan(i)), size = (int)BinaryPrimitives.ReadInt64BigEndian(info.AsSpan(i + 8)); i += 16;
+			if ((U32(info, ref i) & 4) != 0) assets.Add(start);
+			int name = i; while (info[i++] != 0) { }
+			files[System.Text.Encoding.UTF8.GetString(info, name, i - name - 1)] = (start, size, entry);
 		}
 		if (assets.Count == 0) return array;
 
@@ -164,7 +183,44 @@ static class GameBundles
 			var (place, little, _) = Target(data, asset);
 			if (little) BinaryPrimitives.WriteInt32LittleEndian(data[place..], Browser); else BinaryPrimitives.WriteInt32BigEndian(data[place..], Browser);
 		}
-		return result;
+
+		var changed = new List<(int Asset, int Entry, byte[] Object)>();
+		foreach (int asset in assets)
+			foreach (var (entry, it) in GameAssets.Change(data, asset, name => files.TryGetValue(name, out var file) ? file.Start : -1)) changed.Add((asset, entry, it));
+		if (changed.Count == 0) return result;
+
+		// The new ones go at the end of the file that they are in, so the files after it move.
+		int end = 0;
+		foreach (var (from, size, node) in files.Values)
+		{
+			end = Next(end) + size;
+			foreach (var o in changed) if (o.Asset == from && size > 0) end = Next(end) + o.Object.Length;
+		}
+		IntPtr longer = NewBytes(dataAt + end); var old = data; made[..dataAt].CopyTo(Bytes(longer)); made = Bytes(longer);
+		BinaryPrimitives.WriteInt64BigEndian(made[sizes..], made.Length);
+		part = made[newInfoAt..]; data = made[dataAt..];
+		BinaryPrimitives.WriteInt32BigEndian(part[20..], end); BinaryPrimitives.WriteInt32BigEndian(part[24..], end);
+		end = 0;
+		foreach (var (from, size, node) in files.Values)
+		{
+			int start = Next(end); end = start + size;
+			old.Slice(from, size).CopyTo(data[start..]);
+			bool grew = false;
+			foreach (var (asset, entry, it) in changed)
+			{
+				if (asset != from || size == 0) continue;
+				end = Next(end); it.CopyTo(data[end..]);
+				int place = start + entry - asset;
+				BinaryPrimitives.WriteInt64LittleEndian(data[place..], end - start - BinaryPrimitives.ReadInt64BigEndian(data[(start + 32)..]));
+				BinaryPrimitives.WriteInt32LittleEndian(data[(place + 8)..], it.Length);
+				end += it.Length; grew = true;
+			}
+			if (grew) BinaryPrimitives.WriteInt64BigEndian(data[(start + 24)..], end - start);
+			BinaryPrimitives.WriteInt64BigEndian(part[(30 + node)..], start); BinaryPrimitives.WriteInt64BigEndian(part[(38 + node)..], end - start);
+		}
+		return longer;
+
+		static int Next(int at) => at + 15 & ~15;
 	}
 
 	static uint U32(ReadOnlySpan<byte> from, ref int at) { at += 4; return BinaryPrimitives.ReadUInt32BigEndian(from[(at - 4)..]); }

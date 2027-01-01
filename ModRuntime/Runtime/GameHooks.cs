@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using HarmonyLib;
@@ -53,9 +54,13 @@ unsafe class GamePatcher : MethodPatcher
 	{
 		hook ??= GameHooks.Add(original.MethodPointer, Original);
 		unhooked.MethodPointer = hook.Original;
+		GameHooks.Originals.Add(unhooked.Pointer);
+		hook.Mods = null;
+		// Without patches the game can use its own method again.
+		GameHooks.Turn(hook, Mods.ModsOn(Original).Length > 0);
 		var patched = CopyOriginal();
 		HarmonyManipulator.Manipulate(Original, Original.GetPatchInfo(), new ILContext(patched.Definition));
-		return hook.Method = patched.Generate();
+		return hook.Patched = patched.Generate();
 	}
 }
 
@@ -67,9 +72,23 @@ static unsafe class GameHooks
 
 	public class Hook
 	{
-		public IntPtr Original; public MethodInfo Method;
+		public IntPtr Original, Slot, Target; public MethodBase Method; public MethodInfo Patched;
 		public Value[] Values; public Value Result;
-		public string Name;
+		public string Name; public string[] Mods; public bool On;
+		public long Calls, Time; public int Errors, FailedInARow;
+	}
+	public static IReadOnlyList<Hook> All => hooks;
+
+	// For the debugger. The time doesn't include the game's own method, or other hooks on what that calls.
+	public static bool Measuring;
+	public static readonly HashSet<IntPtr> Originals = new();
+	public static long InOriginals;
+
+	public static unsafe void Turn(Hook hook, bool on)
+	{
+		if (hook.On == on) return;
+		hook.On = on; IntPtr target = on ? hook.Target : IntPtr.Zero;
+		IL2CPP.il2cpp_field_static_set_value(hook.Slot, &target);
 	}
 
 	// What the game sees as the method to call. It only uses these parts of its MethodInfo.
@@ -84,12 +103,12 @@ static unsafe class GameHooks
 		if (!places.TryGetValue(pointer, out var place)) throw new NotSupportedException($"The browser version has no place for a hook on {name}.");
 		var values = method.GetParameters().Select(p => p.ParameterType);
 		if (!method.IsStatic) values = values.Prepend(method.DeclaringType);
-		var hook = new Hook { Original = place.Original, Name = name, Values = values.Select(t => new Value(t)).ToArray(), Result = new Value(AccessTools.GetReturnedType(method)) };
+		var hook = new Hook { Original = place.Original, Slot = place.Slot, Method = method, Name = name, Values = values.Select(t => new Value(t)).ToArray(), Result = new Value(AccessTools.GetReturnedType(method)) };
 		hooks.Add(hook);
 		if (run == IntPtr.Zero) run = GameFunctions.ShareFunction((int)(IntPtr)(delegate* unmanaged<IntPtr, Target*, IntPtr, byte**, byte*, void>)&Run);
 		var target = (Target*)NativeMemory.Alloc((nuint)sizeof(Target));
 		*target = new Target { Pointer = run, VirtualPointer = run, Invoker = run, Hook = hooks.Count - 1 };
-		IL2CPP.il2cpp_field_static_set_value(place.Slot, &target);
+		hook.Target = (IntPtr)target;
 		return hook;
 	}
 
@@ -192,15 +211,32 @@ static unsafe class GameHooks
 	static void Run(IntPtr pointer, Target* target, IntPtr unused, byte** at, byte* result)
 	{
 		var hook = hooks[target->Hook];
+		hook.Calls++;
+		long start = Measuring ? Stopwatch.GetTimestamp() : 0, before = InOriginals;
 		try
 		{
 			var values = new object[hook.Values.Length];
 			for (int i = 0; i < values.Length; i++) values[i] = hook.Values[i].Read(at + i);
-			object returned = hook.Method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, values, null);
+			object returned = hook.Patched.Invoke(null, BindingFlags.DoNotWrapExceptions, null, values, null);
 			for (int i = 0; i < values.Length; i++) hook.Values[i].WriteBack(at + i, values[i]);
 			hook.Result.WriteResult(result, returned);
+			hook.FailedInARow = 0;
 		}
-		catch (Exception e) { Mods.Log.LogError($"A hook on {hook.Name} failed: {e}"); }
+		catch (Exception e) { Failed(hook, e); }
+		if (start != 0) { hook.Time += Stopwatch.GetTimestamp() - start - (InOriginals - before); InOriginals = before; }
+	}
+
+	// One that only fails now and then stays, like on Android.
+	const int TooOften = 100;
+	static void Failed(Hook hook, Exception e)
+	{
+		hook.Errors++;
+		if (++hook.FailedInARow <= 5) Mods.Log.LogError($"A hook on {hook.Name} failed: {e}");
+		if (hook.FailedInARow != TooOften) return;
+		string mods = string.Join(" and ", Mods.ModsOn(hook.Method));
+		try { Mods.Unhook(hook.Method, null); } catch (Exception other) { Mods.Log.LogError(other); Turn(hook, false); }
+		Mods.Log.LogError($"The hook on {hook.Name} failed {TooOften} times in a row, so it was turned off.");
+		Mods.Tell($"A part of {mods} kept failing and was turned off: {hook.Name}.");
 	}
 }
 

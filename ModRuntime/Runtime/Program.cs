@@ -29,7 +29,7 @@ public static partial class Mods
 	class ConsoleListener : ILogListener
 	{
 		public LogLevel LogLevelFilter => LogLevel.All;
-		public void LogEvent(object sender, LogEventArgs e) => Console.WriteLine(e.ToString());
+		public void LogEvent(object sender, LogEventArgs e) { Console.WriteLine(e.ToString()); AddProblem(e); }
 		public void Dispose() { }
 	}
 
@@ -143,6 +143,18 @@ public static partial class Mods
 // BepInEx's own loader. Only starting it is different here.
 class ModLoader : IL2CPPChainloader
 {
+	public override BasePlugin LoadPlugin(PluginInfo pluginInfo, Assembly pluginAssembly)
+	{
+		Mods.Loading(pluginAssembly, pluginInfo);
+		try { return base.LoadPlugin(pluginInfo, pluginAssembly); }
+		catch
+		{
+			Mods.Tell($"{pluginInfo.Metadata.Name} could not start, so it is off this time.");
+			try { Mods.TurnOff(pluginAssembly); } catch (Exception e) { Mods.Log.LogError($"Could not turn off all of {pluginInfo.Metadata.Name}: {e}"); }
+			throw;
+		}
+	}
+
 	protected override IList<PluginInfo> DiscoverPlugins() =>
 		LoaderPatcher.Patched != null ? (IList<PluginInfo>)LoaderPatcher.Patched.Invoke(null, new object[] { this }) : base.DiscoverPlugins();
 }

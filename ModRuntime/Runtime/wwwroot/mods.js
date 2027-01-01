@@ -1,6 +1,8 @@
 // Starts .NET inside the game's memory and loads the mods in it.
 import { makeFunctions } from './functions.js';
 import { addMods, keepChanges, readAll } from './files.js';
+import { changeSounds } from './sounds.js';
+import { notice, showDebugger, stuckLastTime, watchStart } from './safety.js';
 
 const base = new URL('.', import.meta.url);
 const newest = { cache: 'no-cache' }; // or an old copy could be used with newer files
@@ -15,6 +17,9 @@ export async function startModRuntime(game) {
   try { files = await readAll(); } catch (e) { console.warn('No mods, because this browser keeps nothing here:', e); }
   // Without mods the game is as it always was.
   if (!files || ![...files.keys()].some(path => path.startsWith('plugins/') && path.endsWith('.dll'))) return { load() { } };
+
+  if (stuckLastTime() && confirm('The game did not finish starting last time. Start without mods this time?')) return { load() { } };
+  const started = watchStart();
 
   let runtime;
   const instantiated = ['instantiate', 'instantiateStreaming'].map(name => [name, WebAssembly[name]]);
@@ -53,7 +58,14 @@ export async function startModRuntime(game) {
     ...libraries.map(async name => Mods.AddLibrary(name, await bytes(new URL(`libraries/${name}.dll`, base)))),
   ]);
   Mods.Changes();
-  return { load() { try { Mods.Load(); } catch (e) { console.error('Mods could not load:', e); } keepChanges(Mods); } };
+  changeSounds(Mods);
+  return {
+    load() {
+      try { Mods.Load(); } catch (e) { console.error('Mods could not load:', e); notice('Mods could not load.'); }
+      keepChanges(Mods); showDebugger(Mods);
+      setInterval(() => { Mods.News().forEach(notice); started(Mods); }, 1000);
+    },
+  };
 }
 
 // A way to the page with mods until the game is played, and adding a mod by dropping it on the game.

@@ -19,6 +19,14 @@ Then:
 
 Mods are not part of the build. Drop a mod's DLL on the game, or open the mods page with the button at the top left to add, turn off or remove them. They are kept in the browser. Without mods, .NET doesn't even start.
 
+If a mod breaks, the game keeps running and says which one it was:
+
+- A mod that can't start is turned off until the next start, with its hooks and components.
+- A hook that fails 100 times in a row is turned off.
+- If the game got stuck or crashed while starting, it offers to start without mods the next time.
+
+To see what each mod hooks, how often and how long that takes, and the last problems, turn on the mod debugger on the mods page. It then has a button in the game.
+
 There are two mods to try:
 
 - `TestMod` only uses hooks: the menu's texts are yellow and start with "Modded". `build.sh` builds it too.
@@ -32,9 +40,13 @@ There are two mods to try:
 - **BepInEx** is the real one. It loads mods from files in memory, and its settings are kept in the browser, apart from the game's saves (`files.js`).
 - **Mods' own components** are added to the game without changing its code (`GameClasses.cs`). When the game calls a mod's function or the other way around, a small piece of WebAssembly in between translates the call (`GameFunctions.cs`, `functions.js`).
 - **Asset bundles** for Android are changed while they load, so the game accepts them (`GameBundles.cs`).
+- **Textures and models** in them that only phones can read are made again in a way that works everywhere (`GameAssets.cs`).
+- **Shaders** in those bundles only work on Android. Their materials get the game's shader with the same name, and the modded build includes the ones from Unity that mods often use (`ModShaders.cs`).
+- **Sounds** in those bundles are changed to Ogg or WAV when the game gives them to the browser (`GameSounds.cs`, `sounds.js`).
 - **A few libraries are changed** while building, because browsers work differently. See `Browser` in `Tool/Program.cs`.
 
 ## What doesn't work yet
 
 - Hooks on constructors, generic methods, methods of structs, and anything outside the game's own code and Unity's UI.
-- Shaders in asset bundles that were only built for Vulkan.
+- A mod's own shaders, which aren't in the game. Their materials get the closest one that is, with the same picture and colour, so they may look different. Unity still logs an error for every Android shader that it loads.
+- Sounds in browsers that can't play Ogg Vorbis, such as older versions of Safari.

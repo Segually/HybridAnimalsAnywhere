@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Il2CppInterop.Runtime;
@@ -21,7 +22,11 @@ public static class GameMethods
 	{
 		if (method == IntPtr.Zero || *(IntPtr*)method == IntPtr.Zero)
 			throw new MissingMethodException("The browser version of the game doesn't have " + (missing.TryGetValue(method, out string name) ? name : "this method") + ".");
-		return IL2CPP.il2cpp_runtime_invoke(method, target, values, ref exception);
+		if (!GameHooks.Measuring || !GameHooks.Originals.Contains(method)) return IL2CPP.il2cpp_runtime_invoke(method, target, values, ref exception);
+		long start = Stopwatch.GetTimestamp();
+		IntPtr result = IL2CPP.il2cpp_runtime_invoke(method, target, values, ref exception);
+		GameHooks.InOriginals += Stopwatch.GetTimestamp() - start;
+		return result;
 	}
 	static readonly Dictionary<IntPtr, string> missing = new();
 

@@ -27,6 +27,8 @@
   <ItemGroup>
     <NativeFileReference Include="GameAssembly.c" />
     <PackageReference Include="LZMA-SDK" Version="22.1.1" />
+    <PackageReference Include="AssetRipper.TextureDecoder" Version="2.7.0" />
+    <PackageReference Include="Fmod5Sharp" Version="3.0.1" />
     <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.735" />
     <PackageReference Include="BepInEx.Preloader.Core" Version="6.0.0-be.735" />
   </ItemGroup>

@@ -18,6 +18,7 @@
 <label class="add">Add a mod<input id="file" type="file" accept=".dll" multiple></label>
 <p id="message" role="status"></p>
 <ul id="mods"></ul>
+<p><label><input id="debug" type="checkbox"> Show the mod debugger in the game</label></p>
 <p><a href="../">Play</a></p>
 <script type="module">
 import { addMods, listMods, removeMod, turnMod } from './files.js';
@@ -47,6 +48,9 @@ async function add(files) {
   await show();
 }
 
+const debug = document.getElementById('debug');
+debug.checked = !!localStorage.getItem('mods-debugger');
+debug.onchange = () => debug.checked ? localStorage.setItem('mods-debugger', '1') : localStorage.removeItem('mods-debugger');
 document.getElementById('file').onchange = async ({ target }) => { await add([...target.files]); target.value = ''; };
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); add([...e.dataTransfer.files]); });

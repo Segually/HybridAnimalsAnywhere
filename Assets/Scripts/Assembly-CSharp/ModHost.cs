@@ -16,7 +16,9 @@ public static class ModHost
 	private static void Load()
 	{
 		// Asking for the functions also keeps the plugin in the build: it is left out if the game never uses it.
-		if (ModHostFunctions() != IntPtr.Zero) ModHostLoad();
+		if (ModHostFunctions() == IntPtr.Zero) return;
+		ModShaders.Begin();
+		ModHostLoad();
 	}
 }
 #endif

@@ -8,6 +8,7 @@ using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEditor.UnityLinker;
 using UnityEngine;
+using UnityEngine.Rendering;
 using Debug = UnityEngine.Debug;
 
 // Unity -batchmode -nographics -quit -projectPath . -buildTarget WebGL -executeMethod WebGLBuild.Build
@@ -47,8 +48,19 @@ public static class WebGLBuild
 		var codeGeneration = EditorUserBuildSettings.il2CppCodeGeneration;
 		var exceptions = PlayerSettings.WebGL.exceptionSupport;
 		string arguments = PlayerSettings.WebGL.emscriptenArgs;
+		var graphics = new SerializedObject(GraphicsSettings.GetGraphicsSettings());
+		var shaders = graphics.FindProperty("m_AlwaysIncludedShaders");
+		int shaderCount = shaders.arraySize;
 		try
 		{
+			foreach (var shader in ModShaders.Names.Select(Shader.Find).Where(shader => shader != null))
+			{
+				if (Enumerable.Range(0, shaders.arraySize).Any(i => shaders.GetArrayElementAtIndex(i).objectReferenceValue == shader)) continue;
+				shaders.arraySize++;
+				shaders.GetArrayElementAtIndex(shaders.arraySize - 1).objectReferenceValue = shader;
+			}
+			graphics.ApplyModifiedPropertiesWithoutUndo();
+			AddShaderMaterials();
 			EditorUserBuildSettings.il2CppCodeGeneration = Il2CppCodeGeneration.OptimizeSize;
 			// A mod that goes wrong must not take the game down with it.
 			PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.FullWithoutStacktrace;
@@ -71,9 +83,31 @@ public static class WebGLBuild
 		{
 			EditorUserBuildSettings.il2CppCodeGeneration = codeGeneration;
 			PlayerSettings.WebGL.exceptionSupport = exceptions;
+			AssetDatabase.DeleteAsset(ShaderMaterials);
+			shaders.arraySize = shaderCount;
+			graphics.ApplyModifiedPropertiesWithoutUndo();
 			PlayerSettings.WebGL.emscriptenArgs = arguments;
 		}
 		ExitIfFailed(succeeded);
+	}
+
+	private const string ShaderMaterials = "Assets/ModShaders (only while building)";
+
+	// Unity includes the variants of a shader that materials use. See ModShaders.cs.
+	private static void AddShaderMaterials()
+	{
+		string folder = ShaderMaterials + "/Resources/" + ModShaders.Folder;
+		Directory.CreateDirectory(folder);
+		AssetDatabase.Refresh();
+		int number = 0;
+		foreach (string settings in ModShaders.StandardSettings) Add(ModShaders.Standard, settings);
+		foreach (string settings in ModShaders.ParticleSettings) Add(ModShaders.Particles, settings);
+
+		void Add(string shader, string settings)
+		{
+			var material = new Material(Shader.Find(shader)) { shaderKeywords = settings.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries) };
+			AssetDatabase.CreateAsset(material, folder + "/" + number++ + ".mat");
+		}
 	}
 
 	private static bool modded;
