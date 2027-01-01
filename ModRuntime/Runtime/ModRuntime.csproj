@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><AssemblyName>ModRuntime</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks><Nullable>disable</Nullable><ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization><PublishTrimmed>false</PublishTrimmed>
+    <NoWarn>CA1416;CS8632</NoWarn><WasmFingerprintAssets>false</WasmFingerprintAssets>
+    <WasmBuildNative>true</WasmBuildNative>
+    <WasmInitialHeapSize>134217728</WasmInitialHeapSize><EmccMaximumHeapSize>2147483648</EmccMaximumHeapSize>
+    <!-- The runtime lives in the game's memory, below 256 MB, where the game's own part starts. -->
+    <EmccExtraLDFlags>-sERROR_ON_UNDEFINED_SYMBOLS=0 -sWARN_ON_UNDEFINED_SYMBOLS=0 --post-js "$(MSBuildProjectDirectory)/memory.js" -sIMPORTED_MEMORY=1 -sINCOMING_MODULE_JS_API=wasmMemory,noExitRuntime,setStatus,monitorRunDependencies,onFree,INITIAL_MEMORY,stdin,stdout,stderr,ENVIRONMENT,mainScriptUrlOrBlob,extraStackTrace,print,printErr,instantiateWasm,onAbort,preInit,preRun,postRun,onRuntimeInitialized,noInitialRun,locateFile,wasmBinary,arguments,onExit,thisProgram,quit</EmccExtraLDFlags>
+  </PropertyGroup>
+  <ItemGroup>
+    <NativeFileReference Include="GameAssembly.c" />
+    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.735" />
+  </ItemGroup>
+</Project>

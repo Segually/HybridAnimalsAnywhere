@@ -1,8 +1,13 @@
 using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.AddressableAssets.Settings;
+using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
+using Debug = UnityEngine.Debug;
 
 // Unity -batchmode -nographics -quit -projectPath . -buildTarget WebGL -executeMethod WebGLBuild.Build
 // Use WebGLBuild.BuildFastTest instead for a quick, unoptimized build.
@@ -22,7 +27,7 @@ public static class WebGLBuild
 		var codeGeneration = EditorUserBuildSettings.il2CppCodeGeneration;
 		try
 		{
-			EditorUserBuildSettings.il2CppCodeGeneration = UnityEditor.Build.Il2CppCodeGeneration.OptimizeSize;
+			EditorUserBuildSettings.il2CppCodeGeneration = Il2CppCodeGeneration.OptimizeSize;
 			succeeded = Run("Builds/WebGL-FastTest", BuildOptions.Development);
 		}
 		finally
@@ -32,7 +37,73 @@ public static class WebGLBuild
 		ExitIfFailed(succeeded);
 	}
 
-	private static bool Run(string outputPath, BuildOptions options)
+	// Can run mods made for the Android game. Bigger and slower than the normal build, which has none of this.
+	// See ModRuntime/README.md.
+	[MenuItem("Build/WebGL (modded test)")]
+	public static void BuildModdedTest()
+	{
+		bool succeeded;
+		var codeGeneration = EditorUserBuildSettings.il2CppCodeGeneration;
+		var exceptions = PlayerSettings.WebGL.exceptionSupport;
+		string arguments = PlayerSettings.WebGL.emscriptenArgs;
+		try
+		{
+			EditorUserBuildSettings.il2CppCodeGeneration = Il2CppCodeGeneration.OptimizeSize;
+			// A mod that goes wrong must not take the game down with it.
+			PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.FullWithoutStacktrace;
+			// The game's memory starts at 256 MB, and the .NET runtime gets everything below it. Being in the same memory lets
+			// each read what the other has. The table of functions has to grow when mods add hooks.
+			PlayerSettings.WebGL.emscriptenArgs = "-s GLOBAL_BASE=268435456 -s INITIAL_MEMORY=320MB -s ALLOW_TABLE_GROWTH=1 --profiling-funcs";
+			const string output = "Builds/WebGL-ModdedTest";
+			succeeded = Run(output, BuildOptions.Development, "HA_MODS");
+			if (succeeded)
+			{
+				// The page loads the runtime, which ModRuntime/build.sh puts in the mods folder.
+				string page = File.ReadAllText(output + "/index.html");
+				const string before = "matchWebGLToCanvasSize: false,";
+				if (!page.Contains(before)) throw new Exception("The page has no place for the mod runtime.");
+				File.WriteAllText(output + "/index.html", page.Replace(before,
+					"startModRuntime: function (game) { return import('./mods/mods.js').then(function (mods) { return mods.startModRuntime(game); }); },\n        " + before));
+			}
+		}
+		finally
+		{
+			EditorUserBuildSettings.il2CppCodeGeneration = codeGeneration;
+			PlayerSettings.WebGL.exceptionSupport = exceptions;
+			PlayerSettings.WebGL.emscriptenArgs = arguments;
+		}
+		ExitIfFailed(succeeded);
+	}
+
+	private static bool modded;
+
+	// Gives the game's methods places for mods' hooks, just before they are turned into WebAssembly.
+	private class AddHooks : IPostBuildPlayerScriptDLLs
+	{
+		public int callbackOrder => 0;
+
+		public void OnPostBuildPlayerScriptDLLs(BuildReport report)
+		{
+			if (!modded) return;
+			string library = EditorApplication.applicationContentsPath + "/MonoBleedingEdge/lib/mono/unityaot-" + (Application.platform == RuntimePlatform.WindowsEditor ? "win32" : Application.platform == RuntimePlatform.OSXEditor ? "macos" : "linux");
+			string[] arguments =
+			{
+				"run", "-c", "Release", "--project", "ModRuntime/Tool", "--", "hooks", "Temp/StagingArea/Data/Managed/Assembly-CSharp.dll",
+				BuildPipeline.GetPlaybackEngineDirectory(BuildTarget.WebGL, BuildOptions.None) + "/Managed", library, library + "/Facades", "Assets/Plugins"
+			};
+			using (var tool = Process.Start(new ProcessStartInfo("dotnet", string.Join(" ", arguments.Select(a => "\"" + a + "\"")))
+				{ UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true }))
+			{
+				var errors = tool.StandardError.ReadToEndAsync();
+				string output = tool.StandardOutput.ReadToEnd();
+				tool.WaitForExit();
+				if (tool.ExitCode != 0) throw new BuildFailedException("Adding hooks: " + output + errors.Result);
+				Debug.Log("MOD HOOKS: " + output);
+			}
+		}
+	}
+
+	private static bool Run(string outputPath, BuildOptions options, params string[] defines)
 	{
 		try
 		{
@@ -46,11 +117,24 @@ public static class WebGLBuild
 			}
 			PlayerSettings.WebGL.template = "PROJECT:BrowserOptimized";
 
+			modded = Array.IndexOf(defines, "HA_MODS") >= 0;
+			foreach (string guid in AssetDatabase.FindAssets("", new[] { "Assets/Plugins/Mods" }))
+				if (AssetImporter.GetAtPath(AssetDatabase.GUIDToAssetPath(guid)) is PluginImporter plugin)
+					plugin.SetIncludeInBuildDelegate(_ => modded);
+
 			AddressableAssetSettings.CleanPlayerContent();
 			AddressableAssetSettings.BuildPlayerContent(out var content);
 			if (!string.IsNullOrEmpty(content.Error)) throw new Exception("Addressables: " + content.Error);
 
-			BuildReport report = BuildPipeline.BuildPlayer(EditorBuildSettings.scenes, outputPath, BuildTarget.WebGL, options);
+			BuildReport report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+			{
+				scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray(),
+				locationPathName = outputPath,
+				target = BuildTarget.WebGL,
+				targetGroup = BuildTargetGroup.WebGL,
+				options = options,
+				extraScriptingDefines = defines
+			});
 			if (report.summary.result != BuildResult.Succeeded)
 				throw new Exception("Player: " + report.summary.result + ", " + report.summary.totalErrors + " errors");
 			Debug.Log("WEBGL BUILD OK: " + report.summary.outputPath);

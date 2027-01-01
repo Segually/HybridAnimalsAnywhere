@@ -6,7 +6,9 @@ Future goals for this project, in no particular order. Nothing here has a set da
 
 The goal is to run the mods people already make for the Android game, unmodified, on every platform this project supports. The same DLL should work on a phone and in a browser. Browsers come first because they are the hardest: they can't load a mod's DLL directly, and running code can't be patched.
 
-- **How:** the game loads a .NET 10 runtime next to itself, which can interpret a mod's DLL. Mods get libraries with the names and functions they expect, and those pass each call on to the game.
+A first test works: one unmodified DLL with a Harmony patch changes the menu in the same way on Android and in a browser. See [how it works](ModRuntime/README.md).
+
+- **How:** the game loads a .NET 10 runtime next to itself, which can interpret a mod's DLL. It shares the game's memory, so mods use the same libraries as on Android and reach the game's objects directly.
 - **Requirement:** nothing changes for people without mods. The runtime is only downloaded when it's needed, and the modded build stays separate from the normal one for as long as it makes the game bigger or slower.
 
 ### Step 1: mods that use HAModHelper
@@ -55,11 +57,8 @@ Mods come with asset bundles made for Android. When a mod is added, its bundles 
 ### Not proven yet
 
 - How fast calls between a mod and the game are. Mods that do a lot every frame depend on it.
-- Mods that read the game's memory directly. The game and the .NET runtime each have their own.
 - Translating shaders.
 - Prefabs that use the game's scripts or UI, such as windows. Asset GUIDs were changed in this project, so their references may have to be matched up again.
-
-The first thing to build is a small test of the whole idea: one unmodified DLL that loads in a browser, hooks one of the game's methods and changes something you can see.
 
 ## Move to Unity 6.7
 

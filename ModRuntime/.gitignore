@@ -1,0 +1,5 @@
+bin/
+obj/
+packages/*.nupkg
+# Unity makes its own .csproj files, which are ignored. These are ours.
+!*.csproj
