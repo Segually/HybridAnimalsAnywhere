@@ -449,7 +449,15 @@ public class ResourceControl : MonoBehaviour, OrderedStart
 
 	public void PlayVoice(string note_path, AudioSource source, float delay)
 	{
+#if UNITY_WEBGL && !UNITY_EDITOR
+		float start_time = Time.time;
+		GenericTryLoad(sfx_loaded_or_midLoad, audiosources_potentially_using_sfx, "Assets/Sounds/AnimalSounds/" + note_path + ".mp3", source, delegate(AudioClip loaded_sfx)
+		{
+			StartCoroutine(PlayClipAtTime(loaded_sfx, source, start_time, delay, play_if_late: true));
+		});
+#else
 		LoadAndPlaySfxDelayed("Assets/Sounds/AnimalSounds/" + note_path + ".mp3", source, delay);
+#endif
 	}
 
 	public void PlayMusicBoxNote(string note_path, AudioSource source, float delay)
@@ -458,7 +466,7 @@ public class ResourceControl : MonoBehaviour, OrderedStart
 		float start_time = Time.time;
 		GenericTryLoad(sfx_loaded_or_midLoad, audiosources_potentially_using_sfx, "Assets/Sounds/" + note_path + ".mp3", source, delegate(AudioClip loaded_sfx)
 		{
-			StartCoroutine(PlayMusicBoxClipAtTime(loaded_sfx, source, start_time, delay));
+			StartCoroutine(PlayClipAtTime(loaded_sfx, source, start_time, delay, play_if_late: false));
 		});
 #else
 		LoadAndPlaySfxDelayed("Assets/Sounds/" + note_path + ".mp3", source, delay);
@@ -468,12 +476,13 @@ public class ResourceControl : MonoBehaviour, OrderedStart
 #if UNITY_WEBGL && !UNITY_EDITOR
 	public void PlayMusicBoxClip(AudioClip clip, AudioSource source, float delay)
 	{
-		StartCoroutine(PlayMusicBoxClipAtTime(clip, source, Time.time, delay));
+		StartCoroutine(PlayClipAtTime(clip, source, Time.time, delay, play_if_late: false));
 	}
 
 	// Browsers load sounds in the background, and PlayDelayed loses its delay if the clip isn't loaded yet.
 	// All notes of a page then play at once, so wait for the clip and the note's turn before playing it.
-	private IEnumerator PlayMusicBoxClipAtTime(AudioClip clip, AudioSource source, float start_time, float delay)
+	// The voice sounds of a dialogue have the same problem.
+	private IEnumerator PlayClipAtTime(AudioClip clip, AudioSource source, float start_time, float delay, bool play_if_late)
 	{
 		source.clip = clip;
 		if (clip.loadState == AudioDataLoadState.Unloaded)
@@ -485,7 +494,7 @@ public class ResourceControl : MonoBehaviour, OrderedStart
 			yield return null;
 		}
 		float play_time = start_time + delay;
-		if (delay > 0f && Time.time - play_time > 0.1f)
+		if (!play_if_late && delay > 0f && Time.time - play_time > 0.1f)
 		{
 			// The clip took too long to load and the song has already moved past this note.
 			yield break;
