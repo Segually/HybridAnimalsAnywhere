@@ -795,21 +795,42 @@ public class inventory_ctr : MonoBehaviour, OrderedStart
 		GameObject gameObject = new GameObject("CUSTOM MODEL");
 		gameObject.AddComponent<MeshFilter>();
 		gameObject.AddComponent<MeshRenderer>();
+#if UNITY_WEBGL && !UNITY_EDITOR
+		PackedPart mesh_part = item.GetPart(PackedPart.kind_t.mesh);
+		PackedPart texture_part = item.GetPart(PackedPart.kind_t.texture);
+		// Only packed parts have an id to recognize the same model by.
+		string model_key = ((mesh_part != null && texture_part != null) ? (mesh_part.id + texture_part.id) : null);
+		CustomModel model = gameObject.AddComponent<CustomModel>();
+		if (!model.TryShare(model_key))
+		{
+			List<Vector3> list = new List<Vector3>();
+			List<int> list2 = new List<int>();
+			List<Vector3> list3 = new List<Vector3>();
+			List<Vector2> list4 = new List<Vector2>();
+			if (mesh_part != null)
+			{
+				mesh_part.ReadMesh(list, list2, list3, list4);
+			}
+			else
+			{
+				ReadCustomMesh(item, list, list2, list3, list4);
+			}
+			Mesh mesh = new Mesh();
+			mesh.vertices = list.ToArray();
+			mesh.triangles = list2.ToArray();
+			mesh.normals = list3.ToArray();
+			mesh.uv = list4.ToArray();
+			Texture2D texture2D = new Texture2D(64, 64);
+			texture2D.LoadImage((texture_part != null) ? texture_part.image : ReadCustomTexture(item));
+			Material material = new Material(mobile_diffuse);
+			material.mainTexture = texture2D;
+			model.Create(model_key, mesh, texture2D, material);
+		}
+#else
 		List<Vector3> list = new List<Vector3>();
 		List<int> list2 = new List<int>();
 		List<Vector3> list3 = new List<Vector3>();
 		List<Vector2> list4 = new List<Vector2>();
-#if UNITY_WEBGL && !UNITY_EDITOR
-		PackedPart mesh_part = item.GetPart(PackedPart.kind_t.mesh);
-		if (mesh_part != null)
-		{
-			mesh_part.ReadMesh(list, list2, list3, list4);
-		}
-		else
-		{
-			ReadCustomMesh(item, list, list2, list3, list4);
-		}
-#else
 		int @long = item.GetLong("n_mesh_verts");
 		for (int i = 0; i < @long; i++)
 		{
@@ -830,7 +851,6 @@ public class inventory_ctr : MonoBehaviour, OrderedStart
 		{
 			list4.Add(new Vector2((float)item.GetLong("mesh_uX" + l) / 100f, (float)item.GetLong("mesh_uY" + l) / 100f));
 		}
-#endif
 		Mesh mesh = new Mesh();
 		mesh.vertices = list.ToArray();
 		mesh.triangles = list2.ToArray();
@@ -838,10 +858,6 @@ public class inventory_ctr : MonoBehaviour, OrderedStart
 		mesh.uv = list4.ToArray();
 		gameObject.GetComponent<MeshFilter>().mesh = mesh;
 		gameObject.GetComponent<MeshRenderer>().material = new Material(mobile_diffuse);
-#if UNITY_WEBGL && !UNITY_EDITOR
-		PackedPart texture_part = item.GetPart(PackedPart.kind_t.texture);
-		byte[] array = ((texture_part != null) ? texture_part.image : ReadCustomTexture(item));
-#else
 		int long5 = item.GetLong("n_tex_bts");
 		byte[] array = new byte[long5];
 		byte[] array2 = null;
@@ -862,10 +878,10 @@ public class inventory_ctr : MonoBehaviour, OrderedStart
 				num2++;
 			}
 		}
-#endif
 		Texture2D texture2D = new Texture2D(64, 64);
 		texture2D.LoadImage(array);
 		gameObject.GetComponent<MeshRenderer>().material.mainTexture = texture2D;
+#endif
 		if (item.GetShort("has_particles") != 1)
 		{
 			return gameObject;
