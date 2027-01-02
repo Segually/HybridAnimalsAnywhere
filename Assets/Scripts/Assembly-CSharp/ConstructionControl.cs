@@ -2733,6 +2733,13 @@ public class ConstructionControl : MonoBehaviour, OrderedStart
 		for (int i = 0; i < components.Length; i++)
 		{
 			Component component = components[i];
+#if UNITY_WEBGL && !UNITY_EDITOR
+			// Removing this would free the model while it is still shown.
+			if (component.GetType() == typeof(CustomModel))
+			{
+				continue;
+			}
+#endif
 			if (!(component.GetType() == typeof(Transform)) && !(component.GetType() == typeof(MeshFilter)) && !(component.GetType() == typeof(ParticleSystem)) && !(component.GetType() == typeof(ParticleSystemRenderer)) && !(component.GetType() == typeof(MeshRenderer)) && !(component.GetType() == typeof(UnityEngine.Rendering.SortingGroup)) && !(component.GetType() == typeof(Spin)))
 			{
 				if (component.GetType() == typeof(Collectible))

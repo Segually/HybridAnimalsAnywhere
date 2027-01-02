@@ -2,6 +2,9 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+#if UNITY_WEBGL && !UNITY_EDITOR
+using System.Runtime.InteropServices;
+#endif
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -38,6 +41,21 @@ public class PlayerData : MonoBehaviour, OrderedStart
 	private bool currently_deleting;
 
 	private const int file_iterator_timer = 10;
+#if UNITY_WEBGL && !UNITY_EDITOR
+
+	[DllImport("__Internal")]
+	private static extern void HA_SaveWhenHidden(Action save);
+
+	// Browsers don't tell the game that it's closing, so OnApplicationQuit never saves.
+	[AOT.MonoPInvokeCallback(typeof(Action))]
+	private static void SaveWhenHidden()
+	{
+		if (Instance != null && !Instance.currently_deleting)
+		{
+			Instance.SaveAllOnApplicationQuit();
+		}
+	}
+#endif
 
 	public void Start_0()
 	{
@@ -56,6 +74,9 @@ public class PlayerData : MonoBehaviour, OrderedStart
 			slot1_files = new SlotFilesGroup("Slot_1");
 			slot2_files = new SlotFilesGroup("Slot_2");
 			StartCoroutine(ClearUnusedFilesCoroutine());
+#if UNITY_WEBGL && !UNITY_EDITOR
+			HA_SaveWhenHidden(SaveWhenHidden);
+#endif
 		}
 	}
 
