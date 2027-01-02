@@ -63,7 +63,10 @@ unsafe class GamePatcher : MethodPatcher
 		if (il.TryGotoNext(x => x.MatchLdarg(0), x => x.MatchCall(typeof(IL2CPP), "Il2CppObjectBaseToPtr"), x => x.MatchLdsfld(out _), x => x.MatchCall(typeof(IL2CPP), "il2cpp_object_get_virtual_method")))
 			il.RemoveRange(4);
 		else
-			il.Goto(0).GotoNext(x => x.MatchLdsfld(PointerField(Original))).Remove();
+		{
+			var pointer = PointerField(Original);
+			il.Goto(0).GotoNext(x => x.MatchLdsfld(pointer)).Remove();
+		}
 		il.Emit(OpCodes.Ldc_I8, unhooked.Pointer.ToInt64()).Emit(OpCodes.Conv_I);
 		return copy;
 	}
