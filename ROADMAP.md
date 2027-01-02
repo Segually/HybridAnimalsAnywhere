@@ -64,7 +64,6 @@ Mods come with asset bundles made for Android. They are rebuilt for the platform
 
 ### Later, maybe
 
-- **Hooks on constructors**, no set date. Mods that hook one, such as BackPort Content, can't start in a browser yet. The modded build has to add places for hooks to constructors too, without breaking the objects that Unity makes itself.
 - **Compiling mods to WebAssembly.** With four mods, interpreting them took about 0.5 seconds of the start and 2% of the time while playing, so it isn't worth it yet. A mod that does a lot every frame could change that.
 - Turning mods on and off without restarting.
 - Hosting a modded world from a browser tab.

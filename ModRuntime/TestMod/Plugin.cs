@@ -1,3 +1,4 @@
+using System;
 using BepInEx;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
@@ -20,6 +21,14 @@ public class Plugin : BasePlugin
     }
 }
 
+// Unity makes the menu itself, so this also shows that the hook gets the same object that the game uses later.
+[HarmonyPatch(typeof(MenuController), MethodType.Constructor)]
+static class MenuConstructorPatch
+{
+    internal static IntPtr Made;
+    static void Postfix(MenuController __instance) => Made = __instance.Pointer;
+}
+
 [HarmonyPatch(typeof(MenuController), nameof(MenuController.Start_1))]
 static class MenuPatch
 {
@@ -27,6 +36,8 @@ static class MenuPatch
     {
         var texts = __instance.text_to_translate;
         Plugin.Logger.LogInfo($"The menu opened with {texts.Length} texts");
+        if (MenuConstructorPatch.Made == __instance.Pointer) Plugin.Logger.LogInfo("The hook on its constructor works");
+        else Plugin.Logger.LogError("The hook on its constructor did not run, or got another object");
         for (int i = 0; i < texts.Length; i++)
         {
             var text = texts[i];

@@ -29,17 +29,18 @@ If a mod breaks, the game keeps running and says which one it was:
 
 To see what each mod hooks, how often and how long that takes, and the last problems, turn on the mod debugger at `/mods/`. It then has a button in the game.
 
-There are two mods to try:
+There are three mods to try:
 
 - `TestMod` only uses hooks: the menu's texts are yellow and start with "Modded". `build.sh` builds it too.
 - `TestHelperMod` uses [HAModHelper](https://github.com/eris-webserv/HAModHelper). It has an item, a recipe and a setting: the Bright Torch at the crafting table, and a yellow menu. Build it with `dotnet build ModRuntime/TestHelperMod -c Release -p:HAModHelper=/path/to/HAModHelper.GamePlugin.dll`.
+- `TestManyHooks` hooks constructors in many ways and checks each one when the menu opens. The console shows "PASS" or "FAIL" for each. One hook fails on purpose, so the log has one error even when everything passes. Build it with `dotnet build ModRuntime/TestManyHooks -c Release`.
 
 ## How it works
 
 - **The runtime** (`Runtime`) is .NET 10, and lives inside the game's own memory. The game starts at 256 MB and .NET gets everything below. Mods read and write the game's objects directly, as they do on Android.
 - **Compiled or interpreted:** what is the same for every mod is compiled to WebAssembly during the build: most of .NET that mods need to start, Harmony, BepInEx and this runtime (`ChooseCompiled` in `ModRuntime.csproj`). Mods themselves and the game's libraries are interpreted.
 - **The libraries** that mods use are the ones from Android. They look up the game's methods by number, and the numbers differ between builds, so `Tool` changes them to use names.
-- **Hooks** can't change code that's already running in a browser. Instead, `Tool` gives each of the game's methods a place for a hook during the build, and Harmony patches go there (`GameHooks.cs`).
+- **Hooks** can't change code that's already running in a browser. Instead, `Tool` gives each of the game's methods and constructors a place for a hook during the build, and Harmony patches go there (`GameHooks.cs`).
 - **BepInEx** is the real one. It loads mods from files in memory, and its settings are kept in the browser, apart from the game's saves (`files.js`).
 - **Mods' own components** are added to the game without changing its code (`GameClasses.cs`). When the game calls a mod's function or the other way around, a small piece of WebAssembly in between translates the call (`GameFunctions.cs`, `functions.js`).
 - **Asset bundles** for Android are changed while they load, so the game accepts them (`GameBundles.cs`).
@@ -53,7 +54,7 @@ There are two mods to try:
 
 ## What doesn't work yet
 
-- Hooks on constructors, generic methods, methods of structs, and anything outside the game's own code and Unity's UI.
+- Hooks on static constructors, generic methods, methods of structs, and anything outside the game's own code and Unity's UI.
 - Mods' shaders that were only made for Vulkan. Their materials get the closest shader that the game has, with the same picture and colour, so they may look different.
 - Web requests that send something, such as `POST`, to websites that don't allow it, and any request to a website that blocks browsers and isn't on the relay's list.
 - Sounds in browsers that can't play Ogg Vorbis, such as older versions of Safari.

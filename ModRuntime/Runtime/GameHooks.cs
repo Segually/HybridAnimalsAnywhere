@@ -20,16 +20,27 @@ unsafe class GamePatcher : MethodPatcher
 	public static void Start() => PatchManager.ResolvePatcher += (_, e) =>
 	{
 		var type = e.Original.DeclaringType;
-		if (type == null || !typeof(Il2CppObjectBase).IsAssignableFrom(type) || Il2CppInteropUtils.GetIl2CppMethodInfoPointerFieldForGeneratedMethod(e.Original) == null) return;
+		if (type == null || !typeof(Il2CppObjectBase).IsAssignableFrom(type) || PointerField(e.Original) == null) return;
 		e.MethodPatcher = new GamePatcher(e.Original);
 	};
+
+	// Where the library keeps the game's method. Il2CppInterop can't tell for constructors: .NET has no generic arguments for them.
+	static FieldInfo PointerField(MethodBase method)
+	{
+		if (method is not ConstructorInfo) return Il2CppInteropUtils.GetIl2CppMethodInfoPointerFieldForGeneratedMethod(method);
+		using var copy = new DynamicMethodDefinition(method);
+		string name = copy.Definition.Body.Instructions.Select(i => i.Operand).OfType<Mono.Cecil.FieldReference>().FirstOrDefault(f => f.Name.StartsWith("NativeMethodInfoPtr_"))?.Name;
+		// The library's static constructor is its own, and has every pointer of the class in it.
+		if (name != null && method.IsStatic) throw new NotSupportedException($"The browser version can't hook static constructors, such as the one of {method.DeclaringType}.");
+		return name == null ? null : AccessTools.Field(method.DeclaringType, name);
+	}
 
 	readonly INativeMethodInfoStruct original, unhooked;
 	GameHooks.Hook hook;
 
 	GamePatcher(MethodBase method) : base(method)
 	{
-		original = UnityVersionHandler.Wrap((Il2CppMethodInfo*)(IntPtr)Il2CppInteropUtils.GetIl2CppMethodInfoPointerFieldForGeneratedMethod(method).GetValue(null));
+		original = UnityVersionHandler.Wrap((Il2CppMethodInfo*)(IntPtr)PointerField(method).GetValue(null));
 		unhooked = UnityVersionHandler.NewMethod();
 		Buffer.MemoryCopy((void*)original.Pointer, (void*)unhooked.Pointer, UnityVersionHandler.MethodSize(), UnityVersionHandler.MethodSize());
 	}
@@ -42,10 +53,20 @@ unsafe class GamePatcher : MethodPatcher
 		var copy = new DynamicMethodDefinition(Original);
 		copy.Definition.Name = "Original_" + copy.Definition.Name;
 		var il = new ILCursor(new ILContext(copy.Definition));
+		if (Original.IsConstructor)
+		{
+			// The library's constructor first makes a new object, but here the game already has one. Without this, the game's
+			// constructor would run on the new object, and the game's own would stay empty.
+			il.GotoNext(MoveType.After, x => x.OpCode == OpCodes.Call && x.Operand is Mono.Cecil.MethodReference { Name: ".ctor" });
+			int count = il.Index; il.Goto(0).RemoveRange(count);
+		}
 		if (il.TryGotoNext(x => x.MatchLdarg(0), x => x.MatchCall(typeof(IL2CPP), "Il2CppObjectBaseToPtr"), x => x.MatchLdsfld(out _), x => x.MatchCall(typeof(IL2CPP), "il2cpp_object_get_virtual_method")))
 			il.RemoveRange(4);
 		else
-			il.Goto(0).GotoNext(x => x.MatchLdsfld(Il2CppInteropUtils.GetIl2CppMethodInfoPointerFieldForGeneratedMethod(Original))).Remove();
+		{
+			var pointer = PointerField(Original);
+			il.Goto(0).GotoNext(x => x.MatchLdsfld(pointer)).Remove();
+		}
 		il.Emit(OpCodes.Ldc_I8, unhooked.Pointer.ToInt64()).Emit(OpCodes.Conv_I);
 		return copy;
 	}
