@@ -29,10 +29,11 @@ If a mod breaks, the game keeps running and says which one it was:
 
 To see what each mod hooks, how often and how long that takes, and the last problems, turn on the mod debugger at `/mods/`. It then has a button in the game.
 
-There are two mods to try:
+There are three mods to try:
 
 - `TestMod` only uses hooks: the menu's texts are yellow and start with "Modded". `build.sh` builds it too.
 - `TestHelperMod` uses [HAModHelper](https://github.com/eris-webserv/HAModHelper). It has an item, a recipe and a setting: the Bright Torch at the crafting table, and a yellow menu. Build it with `dotnet build ModRuntime/TestHelperMod -c Release -p:HAModHelper=/path/to/HAModHelper.GamePlugin.dll`.
+- `TestManyHooks` hooks constructors in many ways and checks each one when the menu opens. The console shows "PASS" or "FAIL" for each. One hook fails on purpose, so the log has one error even when everything passes. Build it with `dotnet build ModRuntime/TestManyHooks -c Release`.
 
 ## How it works
 

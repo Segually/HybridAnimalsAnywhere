@@ -27,9 +27,11 @@ unsafe class GamePatcher : MethodPatcher
 	// Where the library keeps the game's method. Il2CppInterop can't tell for constructors: .NET has no generic arguments for them.
 	static FieldInfo PointerField(MethodBase method)
 	{
-		if (!method.IsConstructor) return Il2CppInteropUtils.GetIl2CppMethodInfoPointerFieldForGeneratedMethod(method);
+		if (method is not ConstructorInfo) return Il2CppInteropUtils.GetIl2CppMethodInfoPointerFieldForGeneratedMethod(method);
 		using var copy = new DynamicMethodDefinition(method);
 		string name = copy.Definition.Body.Instructions.Select(i => i.Operand).OfType<Mono.Cecil.FieldReference>().FirstOrDefault(f => f.Name.StartsWith("NativeMethodInfoPtr_"))?.Name;
+		// The library's static constructor is its own, and has every pointer of the class in it.
+		if (name != null && method.IsStatic) throw new NotSupportedException($"The browser version can't hook static constructors, such as the one of {method.DeclaringType}.");
 		return name == null ? null : AccessTools.Field(method.DeclaringType, name);
 	}
 
