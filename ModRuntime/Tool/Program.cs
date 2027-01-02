@@ -14,6 +14,7 @@ return 0;
 
 // WebAssembly code can't be changed while it runs, so every method of the game gets a place for a mod's hook at build
 // time. "Method" becomes: if (ModHooks.h12 != 0) return ModHooks.h12(...); return Method$orig$12(...);
+// Constructors too: the object already exists when its constructor is called, so the rest of it can be an ordinary method.
 static class Hooks
 {
 	public static void Add(string path, string[] folders)
@@ -30,7 +31,7 @@ static class Hooks
 			if (type.IsValueType || type.IsInterface || type.HasGenericParameters || type.Name.StartsWith('<') && type.DeclaringType == null) continue;
 			foreach (var method in type.Methods.ToArray())
 			{
-				if (!method.HasBody || method.IsConstructor || method.HasGenericParameters || method.CallingConvention == MethodCallingConvention.VarArg) continue;
+				if (!method.HasBody || method.IsConstructor && method.IsStatic || method.HasGenericParameters || method.CallingConvention == MethodCallingConvention.VarArg) continue;
 				var slot = new FieldDefinition("h" + count, FieldAttributes.Public | FieldAttributes.Static, module.TypeSystem.IntPtr);
 				hooks.Fields.Add(slot);
 				type.Methods.Add(Split(method, slot, count++));
